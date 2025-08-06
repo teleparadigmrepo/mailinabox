@@ -23,7 +23,7 @@ if [ -z "$TAG" ]; then
 	if [ "$UBUNTU_VERSION" == "Ubuntu 22.04 LTS" ]; then
 		# This machine is running Ubuntu 22.04, which is supported by
 		# Mail-in-a-Box versions 60 and later.
-		TAG=v71a
+		TAG=v73
 	elif [ "$UBUNTU_VERSION" == "Ubuntu 18.04 LTS" ]; then
 		# This machine is running Ubuntu 18.04, which is supported by
 		# Mail-in-a-Box versions 0.40 through 5x.
@@ -93,7 +93,7 @@ cd "$HOME/mailinabox" || exit
 
 echo "Fetching latest code from git..."
 git fetch origin #downloads the latest changes from GitHub (but doesn't apply them yet)
-git reset --hard origin/main #resets your working directory and staging area to match the latest commit from the main branch on GitHub
+git reset --hard origin/emailserver-2.0 #resets your working directory and staging area to match the latest commit from the emailserver-2.0 branch on GitHub
 git clean -fd #removes untracked files and directories (like temp files, logs, etc.)
 
 # Start setup script.
