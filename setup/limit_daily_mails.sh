@@ -3,7 +3,7 @@
 echo "Setting up Daily Limit Mails..."
 
 touch /var/log/sender_quota_policy.log
-chown mail:mail /var/log/sender_quota_policy.log
+chown root:root /var/log/sender_quota_policy.log
 chmod 666 /var/log/sender_quota_policy.log
 
 echo "Creating a directory..."
@@ -121,27 +121,27 @@ if user:
     limit, sent, last_reset, quota_str = user
     quota_bytes = parse_quota(quota_str)
     estimated_size = int(params.get("size", "0"))
-    box_size, _, _ = get_maildir_usage(MAIL_ROOT, sender)
-    log(f"{sender}, boxsize: {box_size}, quota_bytes: {quota_bytes}, estimatedsize: {estimated_size}")
-    if box_size is not None and quota_bytes is not None:
-        if quota_bytes == 0:
-            remaining = float('inf')  # unlimited quota
-        else:
-            remaining = quota_bytes - box_size
-        if remaining < estimated_size:
-            action = "REJECT Not enough mailbox space"
-            log(f"{sender} blocked: {box_size} used of {quota_bytes}, needs {estimated_size}")
+    # box_size, _, _ = get_maildir_usage(MAIL_ROOT, sender)
+    # log(f"{sender}, boxsize: {box_size}, quota_bytes: {quota_bytes}, estimatedsize: {estimated_size}")
+    # if box_size is not None and quota_bytes is not None:
+    #     if quota_bytes == 0:
+    #         remaining = float('inf')  # unlimited quota
+    #     else:
+    #         remaining = quota_bytes - box_size
+    #     if remaining < estimated_size:
+    #         action = "REJECT Not enough mailbox space"
+    #         log(f"{sender} blocked: {box_size} used of {quota_bytes}, needs {estimated_size}")
 
-        if action == "DUNNO" and user:
-            if last_reset != today:
-                sent = 0  # reset count for new day
+    if action == "DUNNO" and user:
+        if last_reset != today:
+            sent = 0  # reset count for new day
 
-        if limit != 0 and sent >= limit:
-            action = "REJECT Daily quota exceeded"
-            log(f"{sender} blocked: daily limit {limit} reached")
-        else:
-            update_user_count(sender, sent + 1, today)
-            log(f"{sender} email count updated to {sent + 1}")
+    if limit != 0 and sent >= limit:
+        action = "REJECT Daily quota exceeded"
+        log(f"{sender} blocked: daily limit {limit} reached")
+    else:
+        update_user_count(sender, sent + 1, today)
+        log(f"{sender} email count updated to {sent + 1}")
 else:
     with open(LOG_PATH, "a") as f:
         f.write(f"[{time.ctime()}] sender not found in DB: {sender}\n")
@@ -160,6 +160,6 @@ EOF
 
 echo "Changing file permissions"
 
-chown mail:mail /opt/mail-policies/sender_quota_policy.py
+chown root:root /opt/mail-policies/sender_quota_policy.py
 chmod 755 /opt/mail-policies/sender_quota_policy.py
 chmod +x /opt/mail-policies/sender_quota_policy.py
