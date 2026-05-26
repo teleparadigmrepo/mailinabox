@@ -383,8 +383,8 @@ sudo -u www-data \
 # Set PHP FPM values to support large file uploads
 # (semicolon is the comment character in this file, hashes produce deprecation warnings)
 tools/editconf.py /etc/php/"$PHP_VER"/fpm/php.ini -c ';' \
-	upload_max_filesize=16G \
-	post_max_size=16G \
+	upload_max_filesize=15M \
+	post_max_size=20M \
 	output_buffering=16384 \
 	memory_limit=512M \
 	max_execution_time=600 \
