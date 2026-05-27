@@ -5,9 +5,9 @@
 source setup/functions.sh # load our functions
 source /etc/mailinabox.conf # load global vars
 
-# ### Installing Roundcube
+# ### Installing Roundcube from Custom Git Repository
 
-# We install Roundcube from sources, rather than from Ubuntu, because:
+# We install Roundcube from custom Git repository instead of from Ubuntu or official source.
 #
 # 1. Ubuntu's `roundcube-core` package has dependencies on Apache & MySQL, which we don't want.
 #
@@ -15,8 +15,10 @@ source /etc/mailinabox.conf # load global vars
 #
 # 3. It's packaged incorrectly --- it seems to be missing a directory of files.
 #
+# 4. Using custom repository allows us to have our own branding and modifications.
+#
 # So we'll use apt-get to manually install the dependencies of roundcube that we know we need,
-# and then we'll manually install roundcube from source.
+# and then we'll manually install roundcube from our custom Git repository.
 
 # These dependencies are from `apt-cache showpkg roundcube-core`.
 echo "Installing Roundcube (webmail)..."
@@ -26,55 +28,77 @@ apt_install \
 	php"${PHP_VER}"-gd php"${PHP_VER}"-pspell php"${PHP_VER}"-mbstring php"${PHP_VER}"-xml libjs-jquery libjs-jquery-mousewheel libmagic1 \
 	sqlite3
 
-# Install Roundcube from source if it is not already present or if it is out of date.
-# Combine the Roundcube version number with the commit hash of plugins to track
-# whether we have the latest version of everything.
-# For the latest versions, see:
-#   https://github.com/roundcube/roundcubemail/releases
-#   https://github.com/mfreiholz/persistent_login/commits/master
-#   https://github.com/stremlau/html5_notifier/commits/master
-#   https://github.com/mstilkerich/rcmcarddav/releases
-# The easiest way to get the package hashes is to run this script and get the hash from
-# the error message.
-VERSION=1.6.15
-HASH=1228dce33d7dd4085529d0ccc920deb603cd4e04
+# Define custom repository details
+CUSTOM_GIT_REPO="https://github.com/teleparadigmrepo/roundcubemail.git"
+CUSTOM_GIT_BRANCH="master"  # or "main"
+
+# Plugin versions (same as original)
 PERSISTENT_LOGIN_VERSION=bde7b6840c7d91de627ea14e81cf4133cbb3c07a # version 5.3
 HTML5_NOTIFIER_VERSION=68d9ca194212e15b3c7225eb6085dbcf02fd13d7 # version 0.6.4+
 CARDDAV_VERSION=4.4.3
 CARDDAV_HASH=74f8ba7aee33e78beb9de07f7f44b81f6071b644
-
-UPDATE_KEY=$VERSION:$PERSISTENT_LOGIN_VERSION:$HTML5_NOTIFIER_VERSION:$CARDDAV_VERSION
 
 # paths that are often reused.
 RCM_DIR=/usr/local/lib/roundcubemail
 RCM_PLUGIN_DIR=${RCM_DIR}/plugins
 RCM_CONFIG=${RCM_DIR}/config/config.inc.php
 
+# Create a version key that includes custom repo commit hash and plugins
+# This will trigger updates when either the custom repo changes or plugins change
 needs_update=0 #NODOC
 if [ ! -f /usr/local/lib/roundcubemail/version ]; then
 	# not installed yet #NODOC
 	needs_update=1 #NODOC
-elif [[ "$UPDATE_KEY" != $(cat /usr/local/lib/roundcubemail/version) ]]; then
-	# checks if the version is what we want
-	needs_update=1 #NODOC
+else
+	# Get current custom repo commit hash if it's a git repo
+	if [ -d $RCM_DIR/.git ]; then
+		CURRENT_COMMIT=$(cd $RCM_DIR && git rev-parse HEAD 2>/dev/null || echo "unknown")
+	else
+		CURRENT_COMMIT="unknown"
+	fi
+	# Build current version string from plugins
+	CURRENT_VERSION="$CURRENT_COMMIT:$PERSISTENT_LOGIN_VERSION:$HTML5_NOTIFIER_VERSION:$CARDDAV_VERSION"
+	
+	if [[ "$CURRENT_VERSION" != $(cat /usr/local/lib/roundcubemail/version) ]]; then
+		# checks if the version is what we want
+		needs_update=1 #NODOC
+	fi
 fi
-if [ $needs_update == 1 ]; then
-  # if upgrading from 1.3.x, clear the temp_dir
-  if [ -f /usr/local/lib/roundcubemail/version ]; then
-    if [ "$(cat /usr/local/lib/roundcubemail/version | cut -c1-3)" == '1.3' ]; then
-      find /var/tmp/roundcubemail/ -type f ! -name 'RCMTEMP*' -delete
-    fi
-  fi
 
-	# install roundcube
-	wget_verify \
-		https://github.com/roundcube/roundcubemail/releases/download/$VERSION/roundcubemail-$VERSION-complete.tar.gz \
-		$HASH \
-		/tmp/roundcube.tgz
-	tar -C /usr/local/lib --no-same-owner -zxf /tmp/roundcube.tgz
-	rm -rf /usr/local/lib/roundcubemail
-	mv /usr/local/lib/roundcubemail-$VERSION/ $RCM_DIR
-	rm -f /tmp/roundcube.tgz
+if [ $needs_update == 1 ]; then
+	# if upgrading from 1.3.x, clear the temp_dir
+	if [ -f /usr/local/lib/roundcubemail/version ]; then
+		if [ "$(cat /usr/local/lib/roundcubemail/version | cut -c1-3)" == '1.3' ]; then
+			find /var/tmp/roundcubemail/ -type f ! -name 'RCMTEMP*' -delete
+		fi
+	fi
+
+	echo "Installing Roundcube from custom Git repository: $CUSTOM_GIT_REPO"
+	
+	# Remove old installation if exists (but backup config first)
+	if [ -d $RCM_DIR ]; then
+		echo "Backing up existing configuration..."
+		if [ -f $RCM_CONFIG ]; then
+			cp $RCM_CONFIG /tmp/roundcube_config_backup.inc.php
+		fi
+		rm -rf $RCM_DIR
+	fi
+	
+	# Clone from custom repository
+	git clone --branch $CUSTOM_GIT_BRANCH --single-branch $CUSTOM_GIT_REPO $RCM_DIR
+	
+	# Check if clone was successful
+	if [ ! -d "$RCM_DIR" ]; then
+		echo "ERROR: Failed to clone from $CUSTOM_GIT_REPO"
+		exit 1
+	fi
+	
+	# Get the commit hash for version tracking
+	cd $RCM_DIR
+	CUSTOM_COMMIT=$(git rev-parse HEAD)
+	cd -
+	
+	echo "Successfully cloned Roundcube from custom repository (commit: $CUSTOM_COMMIT)"
 
 	# install roundcube persistent_login plugin
 	git_clone https://github.com/mfreiholz/Roundcube-Persistent-Login-Plugin.git $PERSISTENT_LOGIN_VERSION '' ${RCM_PLUGIN_DIR}/persistent_login
@@ -92,8 +116,15 @@ if [ $needs_update == 1 ]; then
 	tar -C ${RCM_PLUGIN_DIR} -zxf /tmp/carddav.tar.gz
 	rm -f /tmp/carddav.tar.gz
 
-	# record the version we've installed
-	echo $UPDATE_KEY > ${RCM_DIR}/version
+	# Restore backed up configuration if it exists
+	if [ -f /tmp/roundcube_config_backup.inc.php ]; then
+		echo "Restoring previous configuration..."
+		cp /tmp/roundcube_config_backup.inc.php $RCM_CONFIG
+		rm /tmp/roundcube_config_backup.inc.php
+	fi
+
+	# record the version we've installed (use custom commit hash + plugin versions)
+	echo "$CUSTOM_COMMIT:$PERSISTENT_LOGIN_VERSION:$HTML5_NOTIFIER_VERSION:$CARDDAV_VERSION" > ${RCM_DIR}/version
 fi
 
 # ### Configuring Roundcube
@@ -135,7 +166,7 @@ cat > $RCM_CONFIG <<EOF;
 \$config['product_name'] = '$PRIMARY_HOSTNAME Webmail';
 \$config['cipher_method'] = 'AES-256-CBC'; # persistent login cookie and potentially other things
 \$config['des_key'] = '$SECRET_KEY'; # 37 characters -> ~256 bits for AES-256, see above
-\$config['plugins'] = array('html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav');
+\$config['plugins'] = array('sendquota', 'html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav');
 \$config['skin'] = 'elastic';
 \$config['login_autocomplete'] = 2;
 \$config['login_username_filter'] = 'email';
