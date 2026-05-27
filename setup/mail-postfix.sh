@@ -315,4 +315,3 @@ ufw_allow submission
 
 restart_service postfix
 restart_service postgrey
-restart_service sender_policy
