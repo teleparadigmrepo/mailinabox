@@ -12,10 +12,10 @@ apt_install \
 	dbconfig-common \
 	php"${PHP_VER}"-cli php"${PHP_VER}"-sqlite3 php"${PHP_VER}"-intl php"${PHP_VER}"-common php"${PHP_VER}"-curl php"${PHP_VER}"-imap \
 	php"${PHP_VER}"-gd php"${PHP_VER}"-pspell php"${PHP_VER}"-mbstring php"${PHP_VER}"-xml libjs-jquery libjs-jquery-mousewheel libmagic1 \
-	sqlite3 npm git unzip
+	sqlite3 git unzip
 
 # Install LESS compiler for CSS compilation
-npm install -g less less-plugin-clean-css
+# npm install -g less less-plugin-clean-css
 
 # Define custom repository details
 CUSTOM_GIT_REPO="https://github.com/teleparadigmrepo/roundcubemail.git"
