@@ -12,7 +12,7 @@ apt_install \
 	dbconfig-common \
 	php"${PHP_VER}"-cli php"${PHP_VER}"-sqlite3 php"${PHP_VER}"-intl php"${PHP_VER}"-common php"${PHP_VER}"-curl php"${PHP_VER}"-imap \
 	php"${PHP_VER}"-gd php"${PHP_VER}"-pspell php"${PHP_VER}"-mbstring php"${PHP_VER}"-xml libjs-jquery libjs-jquery-mousewheel libmagic1 \
-	sqlite3 git unzip
+	sqlite3
 
 # Install LESS compiler for CSS compilation
 # npm install -g less less-plugin-clean-css
@@ -121,6 +121,7 @@ if [ $needs_update == 1 ]; then
         fi
         cd ../..
     fi
+fi
 
 # Generate secret key
 SECRET_KEY=$(dd if=/dev/urandom bs=1 count=32 2>/dev/null | base64 | sed s/=//g)
