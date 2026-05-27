@@ -16,7 +16,7 @@ apt_install \
 
 # Define custom repository details
 CUSTOM_GIT_REPO="https://github.com/teleparadigmrepo/roundcubemail.git"
-CUSTOM_GIT_BRANCH="release-1.6"
+CUSTOM_GIT_BRANCH="release-1.5"
 
 # Plugin versions
 PERSISTENT_LOGIN_VERSION=bde7b6840c7d91de627ea14e81cf4133cbb3c07a
