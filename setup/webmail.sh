@@ -107,6 +107,47 @@ SECRET_KEY=$(dd if=/dev/urandom bs=1 count=32 2>/dev/null | base64 | sed s/=//g)
 # For security, temp and log files are not stored in the default locations
 # which are inside the roundcube sources directory. We put them instead
 # in normal places.
+
+
+# Load variables from /etc/environment
+if [ -f /etc/environment ]; then
+    set -a
+    . /etc/environment
+    set +a
+fi
+
+# Set Roundcube branding based on COLLEGE_NAME
+PRODUCT_NAME_ENV="${COLLEGE_NAME:-}"
+
+case "$PRODUCT_NAME_ENV" in
+    KMIT)
+        LOGIN_PAGE_LOGO="/images/kmit-cm-logo.png"
+        SIDEBAR_LOGO="/images/kmit-bg.jpg"
+        WATERMARK_LOGO="/images/kmit.png"
+        ;;
+    NGIT)
+        LOGIN_PAGE_LOGO="/images/ngit-cm-logo.png"
+        SIDEBAR_LOGO="/images/ngit-bg.jpg"
+        WATERMARK_LOGO="/images/ngit.png"
+        ;;
+    KMEC)
+        LOGIN_PAGE_LOGO="/images/kmec-cm-logo.png"
+        SIDEBAR_LOGO="/images/kmec-bg.jpg"
+        WATERMARK_LOGO="/images/kmec.png"
+        ;;
+    KMCE)
+        LOGIN_PAGE_LOGO="/images/kmce-cm-logo.png"
+        SIDEBAR_LOGO="/images/kmce-bg.png"
+        WATERMARK_LOGO="/images/kmce.png"
+        ;;
+    *)
+        PRODUCT_NAME_ENV="Mail"
+        LOGIN_PAGE_LOGO="logo.svg"
+        SIDEBAR_LOGO="logo.svg"
+        WATERMARK_LOGO="logo.svg"
+        ;;
+esac
+
 cat > $RCM_CONFIG <<EOF;
 <?php
 /*
@@ -132,7 +173,10 @@ cat > $RCM_CONFIG <<EOF;
    ),
  );
 \$config['support_url'] = 'https://mailinabox.email/';
-\$config['product_name'] = '$PRIMARY_HOSTNAME Webmail';
+\$config['product_name'] = '$PRODUCT_NAME_ENV Campus Email';
+\$config['login_page_logo'] = '$LOGIN_PAGE_LOGO';
+\$config['sidebar_logo'] = '$SIDEBAR_LOGO';
+\$config['watermark_logo'] = '$WATERMARK_LOGO';
 \$config['cipher_method'] = 'AES-256-CBC'; # persistent login cookie and potentially other things
 \$config['des_key'] = '$SECRET_KEY'; # 37 characters -> ~256 bits for AES-256, see above
 \$config['plugins'] = array('html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav');
