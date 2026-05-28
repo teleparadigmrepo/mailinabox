@@ -5,125 +5,108 @@
 source setup/functions.sh # load our functions
 source /etc/mailinabox.conf # load global vars
 
-# ### Installing Roundcube from Custom Git Repository
+# ### Installing Roundcube
 
-echo "Installing Roundcube from custom repository..."
+# We install Roundcube from sources, rather than from Ubuntu, because:
+#
+# 1. Ubuntu's `roundcube-core` package has dependencies on Apache & MySQL, which we don't want.
+#
+# 2. The Roundcube shipped with Ubuntu is consistently out of date.
+#
+# 3. It's packaged incorrectly --- it seems to be missing a directory of files.
+#
+# So we'll use apt-get to manually install the dependencies of roundcube that we know we need,
+# and then we'll manually install roundcube from source.
+
+# These dependencies are from `apt-cache showpkg roundcube-core`.
+echo "Installing Roundcube (webmail) from teleparadigm repository..."
 apt_install \
 	dbconfig-common \
 	php"${PHP_VER}"-cli php"${PHP_VER}"-sqlite3 php"${PHP_VER}"-intl php"${PHP_VER}"-common php"${PHP_VER}"-curl php"${PHP_VER}"-imap \
 	php"${PHP_VER}"-gd php"${PHP_VER}"-pspell php"${PHP_VER}"-mbstring php"${PHP_VER}"-xml libjs-jquery libjs-jquery-mousewheel libmagic1 \
 	sqlite3
 
-# Install LESS compiler for CSS compilation
-# npm install -g less less-plugin-clean-css
-
-# Define custom repository details
-CUSTOM_GIT_REPO="https://github.com/teleparadigmrepo/roundcubemail.git"
-CUSTOM_GIT_BRANCH="master"
-
-# Plugin versions
-PERSISTENT_LOGIN_VERSION=bde7b6840c7d91de627ea14e81cf4133cbb3c07a
-HTML5_NOTIFIER_VERSION=68d9ca194212e15b3c7225eb6085dbcf02fd13d7
+# Install Roundcube from source if it is not already present or if it is out of date.
+# Combine the Roundcube version number with the commit hash of plugins to track
+# whether we have the latest version of everything.
+# For the latest versions, see:
+#   https://github.com/roundcube/roundcubemail/releases
+#   https://github.com/mfreiholz/persistent_login/commits/master
+#   https://github.com/stremlau/html5_notifier/commits/master
+#   https://github.com/mstilkerich/rcmcarddav/releases
+# The easiest way to get the package hashes is to run this script and get the hash from
+# the error message.
+VERSION=1.7.2-Tele
+HASH=edebdff02b053b86783fedc90abf616d624daad7fce3082edc5f99c8b16a1875
+PERSISTENT_LOGIN_VERSION=bde7b6840c7d91de627ea14e81cf4133cbb3c07a # version 5.3
+HTML5_NOTIFIER_VERSION=68d9ca194212e15b3c7225eb6085dbcf02fd13d7 # version 0.6.4+
 CARDDAV_VERSION=4.4.3
 CARDDAV_HASH=74f8ba7aee33e78beb9de07f7f44b81f6071b644
+
+UPDATE_KEY=$VERSION:$PERSISTENT_LOGIN_VERSION:$HTML5_NOTIFIER_VERSION:$CARDDAV_VERSION
 
 # paths that are often reused.
 RCM_DIR=/usr/local/lib/roundcubemail
 RCM_PLUGIN_DIR=${RCM_DIR}/plugins
 RCM_CONFIG=${RCM_DIR}/config/config.inc.php
 
-# Check if update is needed
-needs_update=0
-if [ ! -f ${RCM_DIR}/version ]; then
-    needs_update=1
-else
-    CURRENT_COMMIT=$(cd ${RCM_DIR} 2>/dev/null && git rev-parse HEAD 2>/dev/null || echo "unknown")
-    if [ "$CURRENT_COMMIT" != "$(cat ${RCM_DIR}/version 2>/dev/null)" ]; then
-        needs_update=1
-    fi
+needs_update=0 #NODOC
+if [ ! -f /usr/local/lib/roundcubemail/version ]; then
+	# not installed yet #NODOC
+	needs_update=1 #NODOC
+elif [[ "$UPDATE_KEY" != $(cat /usr/local/lib/roundcubemail/version) ]]; then
+	# checks if the version is what we want
+	needs_update=1 #NODOC
 fi
-
-# Install or update Roundcube
 if [ $needs_update == 1 ]; then
-    echo "Installing/Updating Roundcube from custom repository..."
-    
-    # Backup existing config
-    if [ -f $RCM_CONFIG ]; then
-        cp $RCM_CONFIG /tmp/roundcube_config_backup.inc.php
+  # if upgrading from 1.3.x, clear the temp_dir
+  if [ -f /usr/local/lib/roundcubemail/version ]; then
+    if [ "$(cat /usr/local/lib/roundcubemail/version | cut -c1-3)" == '1.3' ]; then
+      find /var/tmp/roundcubemail/ -type f ! -name 'RCMTEMP*' -delete
     fi
-    
-    # Remove old installation
-    rm -rf $RCM_DIR
-    
-    # Clone from custom repository
-    git clone --branch $CUSTOM_GIT_BRANCH --single-branch $CUSTOM_GIT_REPO $RCM_DIR
-    
-    if [ ! -d "$RCM_DIR" ]; then
-        echo "ERROR: Failed to clone repository"
-        exit 1
-    fi
-    
-    cd $RCM_DIR
-    
-    # STEP 2.1: Install PHP dependencies with Composer
-    if [ -f composer.json ]; then
-        # Download composer if not present
-        if [ ! -f composer.phar ]; then
-            php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
-            php composer-setup.php --quiet
-            php -r "unlink('composer-setup.php');"
-        fi
-        # Try with --no-plugins and ignore platform requirements
-        php composer.phar install --no-dev --no-plugins --ignore-platform-reqs --quiet || \
-        echo "WARNING: Composer install failed, continuing anyway..."
-    fi
-    
-    # STEP 2.2: Install Javascript dependencies
-    echo "Installing JavaScript dependencies..."
-    if [ -f bin/install-jsdeps.sh ]; then
-        chmod +x bin/install-jsdeps.sh
-        ./bin/install-jsdeps.sh
-    fi
-    
-    # Install plugins
-    git_clone https://github.com/mfreiholz/Roundcube-Persistent-Login-Plugin.git $PERSISTENT_LOGIN_VERSION '' ${RCM_PLUGIN_DIR}/persistent_login
-    git_clone https://github.com/kitist/html5_notifier.git $HTML5_NOTIFIER_VERSION '' ${RCM_PLUGIN_DIR}/html5_notifier
-    
-    wget_verify \
-        https://github.com/mstilkerich/rcmcarddav/releases/download/v${CARDDAV_VERSION}/carddav-v${CARDDAV_VERSION}.tar.gz \
-        $CARDDAV_HASH \
-        /tmp/carddav.tar.gz
-    tar -C ${RCM_PLUGIN_DIR} -zxf /tmp/carddav.tar.gz
-    rm -f /tmp/carddav.tar.gz
-    
-    # STEP 8: Compile CSS files for Elastic skin (CRITICAL!)
-    echo "Compiling CSS files for Elastic skin..."
-    if [ -d skins/elastic/styles ]; then
-        cd skins/elastic
+  fi
         
-        # Compile main stylesheet
-        if command -v lessc &> /dev/null; then
-            lessc --clean-css="--s1 --advanced" styles/styles.less > styles/styles.min.css 2>/dev/null || \
-            lessc styles/styles.less styles.min.css
-            
-            lessc --clean-css="--s1 --advanced" styles/print.less > styles/print.min.css 2>/dev/null || \
-            lessc styles/print.less print.min.css
-            
-            lessc --clean-css="--s1 --advanced" styles/embed.less > styles/embed.min.css 2>/dev/null || \
-            lessc styles/embed.less embed.min.css
-            
-            echo "CSS compilation complete"
-        else
-            echo "WARNING: lessc not found, CSS may not work properly"
-        fi
-        cd ../..
-    fi
+	# install roundcube
+	wget_verify \
+		https://github.com/teleparadigmrepo/roundcubemail/releases/download/$VERSION/roundcube-release.tar.gz \
+		$HASH \
+		/tmp/roundcube.tgz
+	tar -C /usr/local/lib --no-same-owner -zxf /tmp/roundcube.tgz
+	rm -rf /usr/local/lib/roundcubemail
+	mv /usr/local/lib/roundcubemail-$VERSION/ $RCM_DIR
+	rm -f /tmp/roundcube.tgz
+
+	# install roundcube persistent_login plugin
+	git_clone https://github.com/mfreiholz/Roundcube-Persistent-Login-Plugin.git $PERSISTENT_LOGIN_VERSION '' ${RCM_PLUGIN_DIR}/persistent_login
+
+	# install roundcube html5_notifier plugin
+	git_clone https://github.com/kitist/html5_notifier.git $HTML5_NOTIFIER_VERSION '' ${RCM_PLUGIN_DIR}/html5_notifier
+
+	# download and verify the full release of the carddav plugin
+	wget_verify \
+		https://github.com/mstilkerich/rcmcarddav/releases/download/v${CARDDAV_VERSION}/carddav-v${CARDDAV_VERSION}.tar.gz \
+		$CARDDAV_HASH \
+		/tmp/carddav.tar.gz
+
+	# unzip and cleanup
+	tar -C ${RCM_PLUGIN_DIR} -zxf /tmp/carddav.tar.gz
+	rm -f /tmp/carddav.tar.gz
+
+	# record the version we've installed
+	echo $UPDATE_KEY > ${RCM_DIR}/version
 fi
 
-# Generate secret key
+# ### Configuring Roundcube
+
+# Generate a secret key of PHP-string-safe characters appropriate
+# for the cipher algorithm selected below.
 SECRET_KEY=$(dd if=/dev/urandom bs=1 count=32 2>/dev/null | base64 | sed s/=//g)
 
-# Create configuration file (same as original Mail-in-a-Box)
+# Create a configuration file.
+#
+# For security, temp and log files are not stored in the default locations
+# which are inside the roundcube sources directory. We put them instead
+# in normal places.
 cat > $RCM_CONFIG <<EOF;
 <?php
 /*
@@ -158,7 +141,9 @@ cat > $RCM_CONFIG <<EOF;
 \$config['login_username_filter'] = 'email';
 \$config['password_charset'] = 'UTF-8';
 \$config['junk_mbox'] = 'Spam';
+/* ensure roudcube session id's aren't leaked to other parts of the server */
 \$config['session_path'] = '/mail/';
+/* prevent CSRF, requires php 7.3+ */
 \$config['session_samesite'] = 'Strict';
 \$config['quota_zero_as_unlimited'] = true;
 \$config['max_message_size'] = 10485760; // in bytes → 10 MB -- This will change the Allowed attachment file size to 7.5MB
