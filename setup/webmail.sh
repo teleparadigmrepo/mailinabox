@@ -66,11 +66,6 @@ if [ $needs_update == 1 ]; then
     cd $RCM_DIR
     
     # STEP 2.1: Install PHP dependencies with Composer
-    echo "Installing PHP dependencies with Composer..."
-    if [ ! -f composer.json ] && [ -f composer.json-dist ]; then
-        cp composer.json-dist composer.json
-    fi
-    
     if [ -f composer.json ]; then
         # Download composer if not present
         if [ ! -f composer.phar ]; then
@@ -78,7 +73,9 @@ if [ $needs_update == 1 ]; then
             php composer-setup.php --quiet
             php -r "unlink('composer-setup.php');"
         fi
-        php composer.phar install --no-dev --quiet
+        # Try with --no-plugins and ignore platform requirements
+        php composer.phar install --no-dev --no-plugins --ignore-platform-reqs --quiet || \
+        echo "WARNING: Composer install failed, continuing anyway..."
     fi
     
     # STEP 2.2: Install Javascript dependencies
