@@ -37,7 +37,7 @@ apt_install \
 # The easiest way to get the package hashes is to run this script and get the hash from
 # the error message.
 VERSION=1.7.2-Tele
-HASH=1f626fcb156e0e622d113ac2315e465fb27de5fb
+HASH=3e666de57377de1e5321545bc33e63352c70dc6d
 PERSISTENT_LOGIN_VERSION=bde7b6840c7d91de627ea14e81cf4133cbb3c07a # version 5.3
 HTML5_NOTIFIER_VERSION=68d9ca194212e15b3c7225eb6085dbcf02fd13d7 # version 0.6.4+
 CARDDAV_VERSION=4.4.3
@@ -73,7 +73,7 @@ if [ $needs_update == 1 ]; then
 		/tmp/roundcube.tgz
 	tar -C /usr/local/lib --no-same-owner -zxf /tmp/roundcube.tgz
 	rm -rf /usr/local/lib/roundcubemail
-	mv /usr/local/lib/roundcubemail-$VERSION/ $RCM_DIR
+	mv /usr/local/lib/roundcube/ $RCM_DIR
 	rm -f /tmp/roundcube.tgz
 
 	# install roundcube persistent_login plugin
