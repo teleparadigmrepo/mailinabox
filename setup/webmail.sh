@@ -37,7 +37,7 @@ apt_install \
 # The easiest way to get the package hashes is to run this script and get the hash from
 # the error message.
 VERSION=1.7.3-Tele
-HASH=1b9ae52a00ab2f80f9e816032a50ea1a03dd69a8
+HASH=d89afd0386e07590f5d556ef81cd9e2b14ecb767
 PERSISTENT_LOGIN_VERSION=bde7b6840c7d91de627ea14e81cf4133cbb3c07a # version 5.3
 HTML5_NOTIFIER_VERSION=68d9ca194212e15b3c7225eb6085dbcf02fd13d7 # version 0.6.4+
 CARDDAV_VERSION=4.4.3
@@ -124,25 +124,25 @@ case "$PRODUCT_NAME_ENV" in
     KMIT)
         LOGIN_PAGE_LOGO="/images/kmit-cm-logo.png"
         SIDEBAR_LOGO="/images/kmit-bg.jpg"
-        WATERMARK_LOGO="/images/kmit.png"
+        WATERMARK_LOGO="images/kmit.png"
         ;;
     NGIT)
         LOGIN_PAGE_LOGO="/images/ngit-cm-logo.png"
         SIDEBAR_LOGO="/images/ngit-bg.jpg"
-        WATERMARK_LOGO="/images/ngit.png"
+        WATERMARK_LOGO="images/ngit.png"
         ;;
     KMEC)
         LOGIN_PAGE_LOGO="/images/kmec-cm-logo.png"
         SIDEBAR_LOGO="/images/kmec-bg.jpg"
-        WATERMARK_LOGO="/images/kmec.png"
+        WATERMARK_LOGO="images/kmec.png"
         ;;
     KMCE)
         LOGIN_PAGE_LOGO="/images/kmce-cm-logo.png"
         SIDEBAR_LOGO="/images/kmce-bg.png"
-        WATERMARK_LOGO="/images/kmce.png"
+        WATERMARK_LOGO="images/kmce.png"
         ;;
     *)
-        PRODUCT_NAME_ENV="Mail"
+        PRODUCT_NAME_ENV="Campus Email"
         LOGIN_PAGE_LOGO="logo.svg"
         SIDEBAR_LOGO="logo.svg"
         WATERMARK_LOGO="logo.svg"
