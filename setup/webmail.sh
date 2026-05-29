@@ -179,9 +179,9 @@ cat > $RCM_CONFIG <<EOF;
 \$config['sidebar_logo'] = '$SIDEBAR_LOGO';
 \$config['watermark_logo'] = '$WATERMARK_LOGO';
 \$config['skin_logo'] = array(
-  'login' => $config['login_page_logo'],
-  '[favicon]' => $config['sidebar_logo'],
-  '*' => $config['sidebar_logo']
+  'login' => \$config['login_page_logo'],
+  '[favicon]' => \$config['sidebar_logo'],
+  '*' => \$config['sidebar_logo']
   );
 \$config['cipher_method'] = 'AES-256-CBC'; # persistent login cookie and potentially other things
 \$config['des_key'] = '$SECRET_KEY'; # 37 characters -> ~256 bits for AES-256, see above
@@ -201,7 +201,7 @@ cat > $RCM_CONFIG <<EOF;
 EOF
 
 #Configure the watermark for the elastic skin
-cat > ${WATERMARK_HTML_DIR} <<EOF
+cat > $WATERMARK_HTML_DIR <<EOF
 <!DOCTYPE html>
 <html>
 <head>
@@ -210,7 +210,7 @@ cat > ${WATERMARK_HTML_DIR} <<EOF
 <style type="text/css">
 html, body { height: 100%; overflow: hidden; }
 body {
-  background: url(${WATERMARK_LOGO}) center no-repeat #fff;
+  background: url('$WATERMARK_LOGO') center no-repeat #fff;
   background-size: 30%;
   background-blend-mode: luminosity;
 }
