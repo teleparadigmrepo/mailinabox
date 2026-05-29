@@ -50,6 +50,51 @@ if [[ $EUID -ne 0 ]]; then
 	exit 1
 fi
 
+# Load /etc/environment variables.
+# These variables are expected to be defined before installation starts.
+
+# Required environment variables.
+REQUIRED_ENV_VARS=(
+	"COLLEGE_NAME"
+	"HCAPTCHA_SITE_KEY"
+	"HCAPTCHA_SECRET_KEY"	
+)
+
+if [ -f /etc/environment ]; then
+	set -a
+	. /etc/environment
+	set +a
+else
+	echo "ERROR: /etc/environment file not found."
+	echo "Please create /etc/environment and define the required variables before installing Mail-in-a-Box."
+	for VAR_NAME in "${REQUIRED_ENV_VARS[@]}"; do
+		echo "  - $VAR_NAME"
+	done
+	exit 1
+fi
+
+MISSING_ENV_VARS=()
+
+for VAR_NAME in "${REQUIRED_ENV_VARS[@]}"; do
+	if [ -z "${!VAR_NAME}" ]; then
+		MISSING_ENV_VARS+=("$VAR_NAME")
+	fi
+done
+
+if [ ${#MISSING_ENV_VARS[@]} -ne 0 ]; then
+	echo "ERROR: Missing required environment variables in /etc/environment:"
+	for VAR_NAME in "${MISSING_ENV_VARS[@]}"; do
+		echo "  - $VAR_NAME"
+	done
+
+	echo
+	echo "Installation stopped."
+	echo "Please add the missing variables to /etc/environment and run the installer again."
+	exit 1
+fi
+
+echo "All required environment variables are present."
+
 # Clone the Mail-in-a-Box repository if it doesn't exist.
 if [ ! -d "$HOME/mailinabox" ]; then
 	if [ ! -f /usr/bin/git ]; then
