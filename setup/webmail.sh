@@ -49,6 +49,7 @@ UPDATE_KEY=$VERSION:$PERSISTENT_LOGIN_VERSION:$HTML5_NOTIFIER_VERSION:$CARDDAV_V
 RCM_DIR=/usr/local/lib/roundcubemail
 RCM_PLUGIN_DIR=${RCM_DIR}/plugins
 RCM_CONFIG=${RCM_DIR}/config/config.inc.php
+WATERMARK_HTML_DIR=${RCM_DIR}/skins/elastic/watermark.html
 
 needs_update=0 #NODOC
 if [ ! -f /usr/local/lib/roundcubemail/version ]; then
@@ -172,14 +173,19 @@ cat > $RCM_CONFIG <<EOF;
      'verify_peer_name'  => false,
    ),
  );
-\$config['support_url'] = 'https://mailinabox.email/';
+\$config['support_url'] = '';
 \$config['product_name'] = '$PRODUCT_NAME_ENV Campus Email';
 \$config['login_page_logo'] = '$LOGIN_PAGE_LOGO';
 \$config['sidebar_logo'] = '$SIDEBAR_LOGO';
 \$config['watermark_logo'] = '$WATERMARK_LOGO';
+\$config['skin_logo'] = array(
+  'login' => $config['login_page_logo'],
+  '[favicon]' => $config['sidebar_logo'],
+  '*' => $config['sidebar_logo']
+  );
 \$config['cipher_method'] = 'AES-256-CBC'; # persistent login cookie and potentially other things
 \$config['des_key'] = '$SECRET_KEY'; # 37 characters -> ~256 bits for AES-256, see above
-\$config['plugins'] = array('html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav');
+\$config['plugins'] = array('sendquota', 'html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav');
 \$config['skin'] = 'elastic';
 \$config['login_autocomplete'] = 2;
 \$config['login_username_filter'] = 'email';
@@ -192,6 +198,48 @@ cat > $RCM_CONFIG <<EOF;
 \$config['quota_zero_as_unlimited'] = true;
 \$config['max_message_size'] = 10485760; // in bytes → 10 MB -- This will change the Allowed attachment file size to 7.5MB
 ?>
+EOF
+
+#Configure the watermark for the elastic skin
+cat > ${WATERMARK_HTML_DIR} <<EOF
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title></title>
+<style type="text/css">
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: url(${WATERMARK_LOGO}) center no-repeat #fff;
+  background-size: 30%;
+  background-blend-mode: luminosity;
+}
+html:not(.dark-mode) body:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(255, 255, 255, .85);
+}
+html.dark-mode > body {
+  background-color: #21292c;
+  background-blend-mode: soft-light;
+}
+</style>
+<script>
+  try {
+    if (document.cookie.indexOf('colorMode=dark') > -1
+      || (document.cookie.indexOf('colorMode=light') === -1 && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    ) {
+      document.documentElement.className += ' dark-mode';
+    }
+  } catch (e) { }
+</script>
+</head>
+<body></body>
+</html>
 EOF
 
 # Configure CardDav
