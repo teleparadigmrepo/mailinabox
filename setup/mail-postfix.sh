@@ -113,9 +113,16 @@ tools/editconf.py /etc/postfix/master.cf -s -w \
 	  -o cleanup_service_name=authclean" \
 	"authclean=unix  n       -       -       -       0       cleanup
 	  -o header_checks=pcre:/etc/postfix/outgoing_mail_header_filters
-	  -o nested_header_checks=" \
-	"sender_policy=unix  -       n       n       -       -       spawn
-	  -o user=www-data argv=/usr/bin/python3 /opt/mail-policies/sender_quota_policy.py"
+	  -o nested_header_checks="
+
+# Add sender_policy service only if it does not already exist
+if ! grep -qE '^sender_policy[[:space:]]+unix[[:space:]]' /etc/postfix/master.cf; then
+	cat >> /etc/postfix/master.cf <<'EOF'
+
+sender_policy unix  -       n       n       -       -       spawn
+	user=www-data argv=/usr/bin/python3 /opt/mail-policies/sender_quota_policy.py
+EOF
+fi
 
 # Install the `outgoing_mail_header_filters` file required by the new 'authclean' service.
 cp conf/postfix_outgoing_mail_header_filters /etc/postfix/outgoing_mail_header_filters
