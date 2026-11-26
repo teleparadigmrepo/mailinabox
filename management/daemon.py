@@ -190,7 +190,8 @@ def mail_users():
 @authorized_personnel_only
 def mail_users_add():
 	quota = request.form.get('quota', get_default_quota(env))
-	limit = request.form.get('dailylimit', 0)
+	# limit = request.form.get('dailylimit', 0)
+	limit = 10
 	try:
 		return add_mail_user(request.form.get('email', ''), request.form.get('password', ''), request.form.get('privileges', ''), quota, limit, env)
 	except ValueError as e:
