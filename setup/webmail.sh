@@ -19,7 +19,7 @@ source /etc/mailinabox.conf # load global vars
 # and then we'll manually install roundcube from source.
 
 # These dependencies are from `apt-cache showpkg roundcube-core`.
-echo "Installing Roundcube (webmail)..."
+echo "Installing Roundcube (webmail) from teleparadigm repository..."
 apt_install \
 	dbconfig-common \
 	php"${PHP_VER}"-cli php"${PHP_VER}"-sqlite3 php"${PHP_VER}"-intl php"${PHP_VER}"-common php"${PHP_VER}"-curl php"${PHP_VER}"-imap \
@@ -36,8 +36,8 @@ apt_install \
 #   https://github.com/mstilkerich/rcmcarddav/releases
 # The easiest way to get the package hashes is to run this script and get the hash from
 # the error message.
-VERSION=1.6.20
-HASH=15c70410af3071219aae209ba89e2ff1dacb1ab5
+VERSION=1.7.3-Tele
+HASH=d89afd0386e07590f5d556ef81cd9e2b14ecb767
 PERSISTENT_LOGIN_VERSION=bde7b6840c7d91de627ea14e81cf4133cbb3c07a # version 5.3
 HTML5_NOTIFIER_VERSION=68d9ca194212e15b3c7225eb6085dbcf02fd13d7 # version 0.6.4+
 CARDDAV_VERSION=4.4.3
@@ -49,6 +49,7 @@ UPDATE_KEY=$VERSION:$PERSISTENT_LOGIN_VERSION:$HTML5_NOTIFIER_VERSION:$CARDDAV_V
 RCM_DIR=/usr/local/lib/roundcubemail
 RCM_PLUGIN_DIR=${RCM_DIR}/plugins
 RCM_CONFIG=${RCM_DIR}/config/config.inc.php
+WATERMARK_HTML_DIR=${RCM_DIR}/skins/elastic/watermark.html
 
 needs_update=0 #NODOC
 if [ ! -f /usr/local/lib/roundcubemail/version ]; then
@@ -65,15 +66,15 @@ if [ $needs_update == 1 ]; then
       find /var/tmp/roundcubemail/ -type f ! -name 'RCMTEMP*' -delete
     fi
   fi
-
+        
 	# install roundcube
 	wget_verify \
-		https://github.com/roundcube/roundcubemail/releases/download/$VERSION/roundcubemail-$VERSION-complete.tar.gz \
+		https://github.com/teleparadigmrepo/roundcubemail/releases/download/$VERSION/roundcube-release.tar.gz \
 		$HASH \
 		/tmp/roundcube.tgz
 	tar -C /usr/local/lib --no-same-owner -zxf /tmp/roundcube.tgz
 	rm -rf /usr/local/lib/roundcubemail
-	mv /usr/local/lib/roundcubemail-$VERSION/ $RCM_DIR
+	mv /usr/local/lib/roundcube/ $RCM_DIR
 	rm -f /tmp/roundcube.tgz
 
 	# install roundcube persistent_login plugin
@@ -107,6 +108,52 @@ SECRET_KEY=$(dd if=/dev/urandom bs=1 count=32 2>/dev/null | base64 | sed s/=//g)
 # For security, temp and log files are not stored in the default locations
 # which are inside the roundcube sources directory. We put them instead
 # in normal places.
+
+
+# Load variables from /etc/environment
+if [ -f /etc/environment ]; then
+    set -a
+    . /etc/environment
+    set +a
+fi
+
+# Set Roundcube branding based on COLLEGE_NAME
+PRODUCT_NAME_ENV="${COLLEGE_NAME:-}"
+
+case "$PRODUCT_NAME_ENV" in
+    KMIT)
+        LOGIN_PAGE_LOGO="/images/kmit-cm-logo.png"
+        SIDEBAR_LOGO="/images/kmit-bg.jpg"
+        WATERMARK_LOGO="images/kmit.png"
+        ;;
+    NGIT)
+        LOGIN_PAGE_LOGO="/images/ngit-cm-logo.png"
+        SIDEBAR_LOGO="/images/ngit-bg.jpg"
+        WATERMARK_LOGO="images/ngit.png"
+        ;;
+    KMEC)
+        LOGIN_PAGE_LOGO="/images/kmec-cm-logo.png"
+        SIDEBAR_LOGO="/images/kmec-bg.jpg"
+        WATERMARK_LOGO="images/kmec.png"
+        ;;
+    KMCE)
+        LOGIN_PAGE_LOGO="/images/kmce-cm-logo.png"
+        SIDEBAR_LOGO="/images/kmce-bg.png"
+        WATERMARK_LOGO="images/kmce.png"
+        ;;
+    *)
+        PRODUCT_NAME_ENV="Campus Email"
+        LOGIN_PAGE_LOGO="logo.svg"
+        SIDEBAR_LOGO="logo.svg"
+        WATERMARK_LOGO="logo.svg"
+        ;;
+esac
+
+# CUSTOM: Install Roundcube storage quota plugin.
+echo "Installing custom sendquota plugin..."
+
+bash setup/over_quota.sh || exit 1
+
 cat > $RCM_CONFIG <<EOF;
 <?php
 /*
@@ -131,11 +178,19 @@ cat > $RCM_CONFIG <<EOF;
      'verify_peer_name'  => false,
    ),
  );
-\$config['support_url'] = 'https://mailinabox.email/';
-\$config['product_name'] = '$PRIMARY_HOSTNAME Webmail';
+\$config['support_url'] = '';
+\$config['product_name'] = '$PRODUCT_NAME_ENV Campus Email';
+\$config['login_page_logo'] = '$LOGIN_PAGE_LOGO';
+\$config['sidebar_logo'] = '$SIDEBAR_LOGO';
+\$config['watermark_logo'] = '$WATERMARK_LOGO';
+\$config['skin_logo'] = array(
+  'login' => \$config['login_page_logo'],
+  '[favicon]' => \$config['sidebar_logo'],
+  '*' => \$config['sidebar_logo']
+  );
 \$config['cipher_method'] = 'AES-256-CBC'; # persistent login cookie and potentially other things
 \$config['des_key'] = '$SECRET_KEY'; # 37 characters -> ~256 bits for AES-256, see above
-\$config['plugins'] = array('html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav');
+\$config['plugins'] = array('sendquota', 'html5_notifier', 'archive', 'zipdownload', 'password', 'managesieve', 'jqueryui', 'persistent_login', 'carddav');
 \$config['skin'] = 'elastic';
 \$config['login_autocomplete'] = 2;
 \$config['login_username_filter'] = 'email';
@@ -146,7 +201,50 @@ cat > $RCM_CONFIG <<EOF;
 /* prevent CSRF, requires php 7.3+ */
 \$config['session_samesite'] = 'Strict';
 \$config['quota_zero_as_unlimited'] = true;
+\$config['max_message_size'] = 10485760; // in bytes → 10 MB -- This will change the Allowed attachment file size to 7.5MB
 ?>
+EOF
+
+#Configure the watermark for the elastic skin
+cat > $WATERMARK_HTML_DIR <<EOF
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title></title>
+<style type="text/css">
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: url('$WATERMARK_LOGO') center no-repeat #fff;
+  background-size: 30%;
+  background-blend-mode: luminosity;
+}
+html:not(.dark-mode) body:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(255, 255, 255, .85);
+}
+html.dark-mode > body {
+  background-color: #21292c;
+  background-blend-mode: soft-light;
+}
+</style>
+<script>
+  try {
+    if (document.cookie.indexOf('colorMode=dark') > -1
+      || (document.cookie.indexOf('colorMode=light') === -1 && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    ) {
+      document.documentElement.className += ' dark-mode';
+    }
+  } catch (e) { }
+</script>
+</head>
+<body></body>
+</html>
 EOF
 
 # Configure CardDav
@@ -223,3 +321,5 @@ hide_output sqlite3 "$STORAGE_ROOT/mail/roundcube/roundcube.sqlite" 'PRAGMA jour
 # Enable PHP modules.
 phpenmod -v "$PHP_VER" imap
 restart_service php"$PHP_VER"-fpm
+
+echo "Roundcube installation complete!"

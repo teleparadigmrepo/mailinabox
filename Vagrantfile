@@ -2,27 +2,28 @@
 # vi: set ft=ruby :
 
 Vagrant.configure("2") do |config|
-  config.vm.box = "ubuntu/jammy64"
-
-  # Network config: Since it's a mail server, the machine must be connected
-  # to the public web. However, we currently don't want to expose SSH since
-  # the machine's box will let anyone log into it. So instead we'll put the
-  # machine on a private network.
+  config.vm.box = "generic/ubuntu2204"
   config.vm.hostname = "mailinabox.lan"
-  config.vm.network "private_network", ip: "192.168.56.4"
+  config.vm.network "private_network", ip: "192.168.57.4"
+
+  # Use rsync instead of NFS so libvirt syncs /vagrant without extra host setup
+  config.vm.synced_folder ".", "/vagrant", type: "rsync"
+
+  # Allocate 2GB RAM and 2 CPUs for smooth Mail-in-a-Box operation
+  config.vm.provider :libvirt do |lv|
+    lv.memory = 2048
+    lv.cpus = 2
+  end
 
   config.vm.provision :shell, :inline => <<-SH
-    # Set environment variables so that the setup script does
-    # not ask any questions during provisioning. We'll let the
-    # machine figure out its own public IP.
     export NONINTERACTIVE=1
-    export PUBLIC_IP=auto
+    export PUBLIC_IP="192.168.57.4"
     export PUBLIC_IPV6=auto
-    export PRIMARY_HOSTNAME=auto
-    #export SKIP_NETWORK_CHECKS=1
+    export PRIMARY_HOSTNAME="box.mailinabox.lan"
+    export SKIP_NETWORK_CHECKS=1
 
-    # Start the setup script.
+    # Start the setup script automatically
     cd /vagrant
     setup/start.sh
-SH
+  SH
 end

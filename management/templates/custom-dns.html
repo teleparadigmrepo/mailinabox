@@ -57,7 +57,7 @@
   </div>
 </form>
 
-<div style="text-align: right; font-size; 90%; margin-top: 1em;">
+<div style="text-align: right; font-size: 90%; margin-top: 1em;">
   sort by:
   <a href="#" onclick="window.miab_custom_dns_data_sort_order='qname'; show_current_custom_dns_update_after_sort(); return false;">domain name</a>
   |
@@ -119,7 +119,7 @@
 <h4>Verbs</h4>
 
 <table class="table">
-<thead><tr
+<thead><tr>
 <th scope="col"> Verb</th> <th scope="col"> Usage</th>
 </tr></thead>
 <tr><td>GET</td> <td>Returns matching custom DNS records as a JSON array of objects. Each object has the keys <code>qname</code>, <code>rtype</code>, and <code>value</code>. The optional <code>qname</code> and <code>rtype</code> parameters in the request URL filter the records returned in the response. The request body (<code>-d "..."</code>) must be omitted.</td></tr>

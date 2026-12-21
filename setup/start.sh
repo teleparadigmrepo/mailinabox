@@ -113,6 +113,8 @@ source setup/mail-users.sh
 source setup/dkim.sh
 source setup/spamassassin.sh
 source setup/web.sh
+source setup/php-fpm-env.sh
+source setup/limit_daily_mails.sh
 source setup/webmail.sh
 source setup/nextcloud.sh
 source setup/zpush.sh

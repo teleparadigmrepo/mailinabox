@@ -137,11 +137,12 @@ def get_mail_users_ex(env, with_archived=False):
 	users = []
 	active_accounts = set()
 	c = open_database(env)
-	c.execute('SELECT email, privileges, quota FROM users')
-	for email, privileges, quota in c.fetchall():
+	c.execute('SELECT email, privileges, quota, daily_limit, emails_sent, last_reset FROM users')
+	for email, privileges, quota, daily_limit, emails_sent, last_reset in c.fetchall():
 		active_accounts.add(email)
 
 		(user, domain) = email.split('@')
+		box_count = 0
 		box_size = 0
 		box_quota = 0
 		percent = ''
@@ -152,6 +153,7 @@ def get_mail_users_ex(env, with_archived=False):
 				for line in f:
 					(size, _count) = line.split(' ')
 					box_size += int(size)
+					box_count += int(_count)
 
 			try:
 				percent = (box_size / box_quota) * 100
@@ -160,6 +162,7 @@ def get_mail_users_ex(env, with_archived=False):
 
 		except:
 			box_size = '?'
+			box_count = '?'
 			box_quota = '?'
 			percent = '?'
 
@@ -173,7 +176,11 @@ def get_mail_users_ex(env, with_archived=False):
 			"box_quota": box_quota,
 			"box_size": sizeof_fmt(box_size) if box_size != '?' else box_size,
 			"percent": f'{percent:3.0f}%' if type(percent) != str else percent,
+			"box_count": box_count,
 			"status": "active",
+			"daily_limit": daily_limit,
+			"emails_sent": emails_sent,
+			"last_reset": last_reset
 		}
 		users.append(user)
 
@@ -191,9 +198,13 @@ def get_mail_users_ex(env, with_archived=False):
 						"privileges": [],
 						"status": "inactive",
 						"mailbox": mbox,
-                        "box_size": '?',
+                        "box_count": '?',
+						"box_size": '?',
                         "box_quota": '?',
                         "percent": '?',
+						"daily_limit": "?",
+						"emails_sent": "?",
+						"last_reset": "?"
 					}
 					users.append(user)
 
@@ -310,7 +321,7 @@ def get_mail_domains(env, filter_aliases=lambda alias : True, users_only=False):
 		domains.extend([get_domain(address, as_unicode=False) for address, _, _, auto in get_mail_aliases(env) if filter_aliases(address) and not auto ])
 	return set(domains)
 
-def add_mail_user(email, pw, privs, quota, env):
+def add_mail_user(email, pw, privs, quota, limit, env):
 	# validate email
 	if email.strip() == "":
 		return ("No email address provided.", 400)
@@ -327,6 +338,9 @@ def add_mail_user(email, pw, privs, quota, env):
 	# validate password
 	validate_password(pw)
 
+	# validate limit
+	limit = validate_dailylimit(limit)
+
 	# validate privileges
 	if privs is None or privs.strip() == "":
 		privs = []
@@ -337,7 +351,7 @@ def add_mail_user(email, pw, privs, quota, env):
 			if validation: return validation
 
 	if quota is None:
-		quota = '0'
+		quota = get_default_quota()
 
 	try:
 		quota = validate_quota(quota)
@@ -352,8 +366,8 @@ def add_mail_user(email, pw, privs, quota, env):
 
 	# add the user to the database
 	try:
-		c.execute("INSERT INTO users (email, password, privileges, quota) VALUES (?, ?, ?, ?)",
-			(email, pw, "\n".join(privs), quota))
+		c.execute("INSERT INTO users (email, password, privileges, quota, daily_limit) VALUES (?, ?, ?, ?, ?)",
+			(email, pw, "\n".join(privs), quota, limit))
 	except sqlite3.IntegrityError:
 		return ("User already exists.", 400)
 
@@ -410,7 +424,33 @@ def set_mail_quota(email, quota, env):
 
 	dovecot_quota_recalc(email)
 
-	return "OK"
+	return "OK Applied quota %s to %s." % (quota, email)
+
+def validate_dailylimit(limit):
+	return 10
+	limit = str(limit).strip()
+	if limit == "":
+		raise ValueError("No limit provided.")
+	if limit == "0":
+		return limit
+	if re.search(r"[\s,.]", limit):
+		raise ValueError("Limit cannot contain spaces, commas, or decimal points.")
+
+	return limit
+
+def set_mail_dailylimit(email, dailylimit, env):
+	try:
+		dailylimit = validate_dailylimit(dailylimit)
+		conn, c = open_database(env, with_connection=True)
+		c.execute("UPDATE users SET daily_limit=? WHERE email=?", (dailylimit, email))
+		if c.rowcount != 1:
+			return ("That's not a user (%s)." % email, 400)
+		conn.commit()
+		dovecot_quota_recalc(email)
+		return "OK"
+	except Exception as e:
+		print("Error:", str(e))		
+		return (f"Internal Server Error: {str(e)}", 500)
 
 def dovecot_quota_recalc(email):
 	# dovecot processes running for the user will not recognize the new quota setting
@@ -421,6 +461,9 @@ def dovecot_quota_recalc(email):
 
 	# force dovecot to recalculate the quota info for the user.
 	utils.shell("check_call", ["doveadm", "quota", "recalc", "-u", email])
+def get_default_quota(env):
+	config = utils.load_settings(env)
+	return config.get("default-quota", '100M')
 
 def validate_quota(quota):
 	# validate quota
@@ -433,7 +476,7 @@ def validate_quota(quota):
 		msg = "Quotas cannot contain spaces, commas, or decimal points."
 		raise ValueError(msg)
 	if not re.match(r'^[\d]+[GM]?$', quota):
-		msg = "Invalid quota."
+		msg = "Invalid quota. Must be a number followed by M or G (e.g., 100M or 1G), or 0 for unlimited."
 		raise ValueError(msg)
 
 	return quota

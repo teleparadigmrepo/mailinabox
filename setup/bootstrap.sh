@@ -5,7 +5,7 @@
 #   curl https://mailinabox.email/setup.sh | sudo bash
 #
 #########################################################
-
+echo "Installing from Teleparadigm Reposistory"
 if [ -z "$TAG" ]; then
 	# If a version to install isn't explicitly given as an environment
 	# variable, then install the latest version. But the latest version
@@ -23,23 +23,9 @@ if [ -z "$TAG" ]; then
 	if [ "$UBUNTU_VERSION" == "Ubuntu 22.04 LTS" ]; then
 		# This machine is running Ubuntu 22.04, which is supported by
 		# Mail-in-a-Box versions 60 and later.
-		TAG=v78
-	elif [ "$UBUNTU_VERSION" == "Ubuntu 18.04 LTS" ]; then
-		# This machine is running Ubuntu 18.04, which is supported by
-		# Mail-in-a-Box versions 0.40 through 5x.
-		echo "Support is ending for Ubuntu 18.04."
-		echo "Please immediately begin to migrate your data to"
-		echo "a new machine running Ubuntu 22.04. See:"
-		echo "https://mailinabox.email/maintenance.html#upgrade"
-		TAG=v57a
-	elif [ "$UBUNTU_VERSION" == "Ubuntu 14.04 LTS" ]; then
-		# This machine is running Ubuntu 14.04, which is supported by
-		# Mail-in-a-Box versions 1 through v0.30.
-		echo "Ubuntu 14.04 is no longer supported."
-		echo "The last version of Mail-in-a-Box supporting Ubuntu 14.04 will be installed."
-		TAG=v0.30
+		TAG="upgrade/v78"
 	else
-		echo "This script may be used only on a machine running Ubuntu 14.04, 18.04, or 22.04."
+		echo "This script may be used only on a machine running Ubuntu 22.04."
 		exit 1
 	fi
 fi
@@ -49,6 +35,51 @@ if [[ $EUID -ne 0 ]]; then
 	echo "This script must be run as root. Did you leave out sudo?"
 	exit 1
 fi
+
+# Load /etc/environment variables.
+# These variables are expected to be defined before installation starts.
+
+# Required environment variables.
+REQUIRED_ENV_VARS=(
+	"COLLEGE_NAME"
+	"HCAPTCHA_SITE_KEY"
+	"HCAPTCHA_SECRET_KEY"	
+)
+
+if [ -f /etc/environment ]; then
+	set -a
+	. /etc/environment
+	set +a
+else
+	echo "ERROR: /etc/environment file not found."
+	echo "Please create /etc/environment and define the required variables before installing Mail-in-a-Box."
+	for VAR_NAME in "${REQUIRED_ENV_VARS[@]}"; do
+		echo "  - $VAR_NAME"
+	done
+	exit 1
+fi
+
+MISSING_ENV_VARS=()
+
+for VAR_NAME in "${REQUIRED_ENV_VARS[@]}"; do
+	if [ -z "${!VAR_NAME}" ]; then
+		MISSING_ENV_VARS+=("$VAR_NAME")
+	fi
+done
+
+if [ ${#MISSING_ENV_VARS[@]} -ne 0 ]; then
+	echo "ERROR: Missing required environment variables in /etc/environment:"
+	for VAR_NAME in "${MISSING_ENV_VARS[@]}"; do
+		echo "  - $VAR_NAME"
+	done
+
+	echo
+	echo "Installation stopped."
+	echo "Please add the missing variables to /etc/environment and run the installer again."
+	exit 1
+fi
+
+echo "All required environment variables are present."
 
 # Clone the Mail-in-a-Box repository if it doesn't exist.
 if [ ! -d "$HOME/mailinabox" ]; then
@@ -60,7 +91,7 @@ if [ ! -d "$HOME/mailinabox" ]; then
 	fi
 
 	if [ "$SOURCE" == "" ]; then
-		SOURCE=https://github.com/mail-in-a-box/mailinabox
+		SOURCE=https://github.com/teleparadigmrepo/mailinabox.git
 	fi
 
 	echo "Downloading Mail-in-a-Box $TAG. . ."

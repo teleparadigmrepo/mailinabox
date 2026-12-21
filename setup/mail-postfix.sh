@@ -104,16 +104,34 @@ tools/editconf.py /etc/postfix/master.cf -s -w \
 	  -o smtpd_sasl_auth_enable=yes
 	  -o syslog_name=postfix/submission
 	  -o smtpd_milters=inet:127.0.0.1:8891
+	  -o smtpd_end_of_data_restrictions=check_policy_service,unix:private/sender_policy
 	  -o cleanup_service_name=authclean" \
 	"submission=inet n       -       -       -       -       smtpd
 	  -o smtpd_sasl_auth_enable=yes
 	  -o syslog_name=postfix/submission
 	  -o smtpd_milters=inet:127.0.0.1:8891
 	  -o smtpd_tls_security_level=encrypt
+	  -o smtpd_end_of_data_restrictions=check_policy_service,unix:private/sender_policy
 	  -o cleanup_service_name=authclean" \
 	"authclean=unix  n       -       -       -       0       cleanup
 	  -o header_checks=pcre:/etc/postfix/outgoing_mail_header_filters
 	  -o nested_header_checks="
+
+# Add sender_policy service only if it does not already exist
+# if ! grep -qE '^sender_policy[[:space:]]+unix[[:space:]]' /etc/postfix/master.cf; then
+# 	cat >> /etc/postfix/master.cf <<'EOF'
+
+# sender_policy unix  -       n       n       -       -       spawn
+# 	user=www-data argv=/usr/bin/python3 /opt/mail-policies/sender_daily_limit_policy.py
+# EOF
+# fi
+
+# CUSTOM: Configure the policy process lifetime.
+postconf -e "sender_policy_time_limit=3600"
+
+# Register sender daily limit policy service.
+postconf -M \
+    "sender_policy/unix=sender_policy unix - n n - 0 spawn user=www-data argv=/usr/bin/python3 /opt/mail-policies/sender_daily_limit_policy.py $STORAGE_ROOT"
 
 # Install the `outgoing_mail_header_filters` file required by the new 'authclean' service.
 cp conf/postfix_outgoing_mail_header_filters /etc/postfix/outgoing_mail_header_filters
@@ -301,7 +319,7 @@ chmod +x /etc/cron.daily/mailinabox-postgrey-whitelist
 # Increase the message size limit from 10MB to 128MB.
 # The same limit is specified in nginx.conf for mail submitted via webmail and Z-Push.
 tools/editconf.py /etc/postfix/main.cf \
-	message_size_limit=134217728
+	message_size_limit=10485760 #134217728
 
 # Allow the two SMTP ports in the firewall.
 
