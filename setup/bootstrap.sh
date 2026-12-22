@@ -23,7 +23,7 @@ if [ -z "$TAG" ]; then
 	if [ "$UBUNTU_VERSION" == "Ubuntu 22.04 LTS" ]; then
 		# This machine is running Ubuntu 22.04, which is supported by
 		# Mail-in-a-Box versions 60 and later.
-		TAG="upgrade/v78"
+		TAG=v78
 	else
 		echo "This script may be used only on a machine running Ubuntu 22.04."
 		exit 1
@@ -124,7 +124,7 @@ cd "$HOME/mailinabox" || exit
 
 echo "Fetching latest code from git..."
 git fetch origin #downloads the latest changes from GitHub (but doesn't apply them yet)
-git reset --hard origin/update_v78 #resets your working directory and staging area to match the latest commit from the emailserver-2.0 branch on GitHub
+git reset --hard origin/update_v78 #resets your working directory and staging area to match the latest commit from the update_v78 branch on GitHub
 git clean -fd #removes untracked files and directories (like temp files, logs, etc.)
 
 # Start setup script.
