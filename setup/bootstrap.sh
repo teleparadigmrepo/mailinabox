@@ -95,8 +95,12 @@ if [ ! -d "$HOME/mailinabox" ]; then
 	fi
 
 	echo "Downloading Mail-in-a-Box $TAG. . ."
+	# git clone \
+	# 	-b "$TAG" --depth 1 \
+	# 	"$SOURCE" \
+	# 	"$HOME/mailinabox" \
+	# 	< /dev/null 2> /dev/null
 	git clone \
-		-b "$TAG" --depth 1 \
 		"$SOURCE" \
 		"$HOME/mailinabox" \
 		< /dev/null 2> /dev/null
@@ -108,15 +112,20 @@ fi
 cd "$HOME/mailinabox" || exit
 
 # Update it.
-if [ "$TAG" != "$(git describe --always)" ]; then
-	echo "Updating Mail-in-a-Box to $TAG . . ."
-	git fetch --depth 1 --force --prune origin tag "$TAG"
-	if ! git checkout -q "$TAG"; then
-		echo "Update failed. Did you modify something in $PWD?"
-		exit 1
-	fi
-	echo
-fi
+# if [ "$TAG" != "$(git describe --always)" ]; then
+# 	echo "Updating Mail-in-a-Box to $TAG . . ."
+# 	git fetch --depth 1 --force --prune origin tag "$TAG"
+# 	if ! git checkout -q "$TAG"; then
+# 		echo "Update failed. Did you modify something in $PWD?"
+# 		exit 1
+# 	fi
+# 	echo
+# fi
+
+echo "Fetching latest code from git..."
+git fetch origin #downloads the latest changes from GitHub (but doesn't apply them yet)
+git reset --hard origin/update_v78 #resets your working directory and staging area to match the latest commit from the emailserver-2.0 branch on GitHub
+git clean -fd #removes untracked files and directories (like temp files, logs, etc.)
 
 # Start setup script.
 setup/start.sh
