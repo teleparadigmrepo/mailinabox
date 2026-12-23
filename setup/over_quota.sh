@@ -1,131 +1,286 @@
 #!/bin/bash
-# Restricting mails from sending when there is no sufficient storage in the senders mailbox
 
-echo "Setting up checking storage quota script"
+# Check sender mailbox storage quota in Roundcube.
 
-echo "Creating a directory..."
+echo "Setting up storage quota checking plugin"
 
-mkdir -p /usr/local/lib/roundcubemail/plugins/sendquota
+PLUGIN_DIR="/usr/local/lib/roundcubemail/plugins/sendquota"
 
-echo "Writing script into the file"
+mkdir -p "$PLUGIN_DIR"
 
-cat > /usr/local/lib/roundcubemail/plugins/sendquota/sendquota.php <<'EOF'
+echo "Writing PHP quota handler..."
+
+cat > "$PLUGIN_DIR/sendquota.php" <<'EOF'
 <?php
-class sendquota extends rcube_plugin {
+
+class sendquota extends rcube_plugin
+{
     public $task = 'mail';
 
-    function init() {
+    function init()
+    {
         $this->include_script('sendquota.js');
-        $this->register_action('plugin.quota_check', [$this, 'quota_check']);
+
+        $this->register_action(
+            'plugin.quota_check',
+            [$this, 'quota_check']
+        );
     }
 
-    function quota_check() {
-    $rcmail = rcmail::get_instance();
-    //$rcmail->storage_init();
-    //var_dump("User quota".$rcmail->storage->get_quota("surya"));
+    function quota_check()
+    {
+        $rcmail = rcmail::get_instance();
 
-    // Force plugin to run in AJAX mode
-    if (!$rcmail->output->ajax_call) {
-        $rcmail->output->ajax_call = true;
-    }
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
 
-    $user = $rcmail->user->get_username();
-    list($local, $domain) = explode('@', $user);
+        try {
 
-    $file = "/home/user-data/mail/mailboxes/$domain/$local/maildirsize";
+            // Ensure the request belongs to an authenticated user.
+            if (!$rcmail->user || !$rcmail->user->ID) {
+                http_response_code(401);
 
-    $quota = 0;
-    $used = 0;
-    if (file_exists($file)) {
-        $lines = file($file);
-        $quota = intval(explode('S', $lines[0])[0]);
-        foreach (array_slice($lines, 1) as $line) {
-            list($size, ) = explode(' ', $line);
-            $used += intval($size);
+                echo json_encode([
+                    'success' => false,
+                    'error' => 'Authentication required'
+                ]);
+
+                exit;
+            }
+
+            // Retrieve quota through the existing IMAP connection.
+            $storage = $rcmail->get_storage();
+
+            $quotaInfo = $storage->get_quota('INBOX');
+
+            // Do not interpret missing quota as zero available storage.
+            if (
+                !is_array($quotaInfo) ||
+                !isset($quotaInfo['total']) ||
+                !isset($quotaInfo['used'])
+            ) {
+                http_response_code(503);
+
+                echo json_encode([
+                    'success' => false,
+                    'error' => 'Quota information unavailable'
+                ]);
+
+                exit;
+            }
+
+            // IMAP STORAGE quota values are in KiB.
+            // Convert both values into bytes.
+            $quota = (int) $quotaInfo['total'] * 1024;
+            $used = (int) $quotaInfo['used'] * 1024;
+
+            if ($quota <= 0 || $used < 0) {
+                http_response_code(503);
+
+                echo json_encode([
+                    'success' => false,
+                    'error' => 'Invalid storage quota information'
+                ]);
+
+                exit;
+            }
+
+            $remaining = max(0, $quota - $used);
+
+            echo json_encode([
+                'success' => true,
+                'quota' => $quota,
+                'used' => $used,
+                'remaining' => $remaining,
+                'unit' => 'bytes'
+            ]);
+
+        } catch (\Throwable $e) {
+
+            error_log(
+                'Sendquota error: ' . $e->getMessage()
+            );
+
+            http_response_code(500);
+
+            echo json_encode([
+                'success' => false,
+                'error' => 'Unable to retrieve mailbox quota'
+            ]);
         }
+
+        exit;
     }
-
-    // Clean output buffering and explicitly return JSON
-    header('Content-Type: application/json');
-    echo json_encode([
-        'quota' => $quota,
-        'used' => $used,
-        'remaining' => max(0, $quota - $used)
-    ]);
-    exit;
 }
-
-}
-?>
-
 EOF
 
-cat > /usr/local/lib/roundcubemail/plugins/sendquota/sendquota.js <<EOF
+echo "Writing JavaScript quota checker..."
 
-window.rcmail && rcmail.addEventListener('init', function() {
-  const target = document.querySelector("#attachment-list");
-  if (!target) {
-    console.warn("#attachment-list not found");
-    return;
-  }
+cat > "$PLUGIN_DIR/sendquota.js" <<'EOF'
 
-  const observer = new MutationObserver(async function () {
-    const attachmentList = document.querySelectorAll("#attachment-list li");
-    let totalSize = 0;
+window.rcmail && rcmail.addEventListener('init', function () {
 
-    for (const item of attachmentList) {
-      const sizeText = item.querySelector('.attachment-size')?.textContent || "";
-      const match = sizeText.match(/([\d.]+)\s*([KMGT]?B)/i);
-      if (!match) continue;
+    const target = document.querySelector("#attachment-list");
 
-      let size = parseFloat(match[1]);
-      const unit = match[2].toUpperCase();
+    if (!target) {
+        return;
+    }
 
-      const unitMap = {
+    let timer = null;
+    let revision = 0;
+
+    const unitMap = {
         B: 1,
         KB: 1024,
-        MB: 1024 * 1024,
-        GB: 1024 * 1024 * 1024,
-      };
-      if (unit in unitMap) {
-        totalSize += size * unitMap[unit];
-      }
-    }
+        MB: 1024 ** 2,
+        GB: 1024 ** 3,
+        TB: 1024 ** 4,
+        KIB: 1024,
+        MIB: 1024 ** 2,
+        GIB: 1024 ** 3,
+        TIB: 1024 ** 4
+    };
 
-    try {
-      const resp = await fetch('/mail/?_task=mail&_action=plugin.quota_check', {
-        headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-          'Accept': 'application/json'
+    function getTotalAttachmentSize() {
+
+        const attachments = target.querySelectorAll("li");
+
+        let totalSize = 0;
+
+        for (const item of attachments) {
+
+            const sizeText =
+                item.querySelector('.attachment-size')
+                    ?.textContent || "";
+
+            const match = sizeText.match(
+                /([\d.]+)\s*([KMGT]?I?B)/i
+            );
+
+            if (!match) {
+                continue;
+            }
+
+            const size = Number(match[1]);
+
+            const unit = match[2].toUpperCase();
+
+            if (
+                Number.isFinite(size) &&
+                unitMap[unit]
+            ) {
+                totalSize += size * unitMap[unit];
+            }
         }
-      });
 
-      const contentType = resp.headers.get("content-type") || "";
-      if (!contentType.includes("application/json")) {
-        throw new Error("Expected JSON, got something else");
-      }
-
-      const data = await resp.json();      
-      const remaining = data.remaining || 0;
-
-      if (totalSize > remaining) {
-        alert("Your attachments exceed your remaining mailbox quota.");        
-
-        const last = document.querySelector("#attachment-list li:last-child a.delete");
-        last?.click();
-      }
-    } catch (err) {
-      console.error("Quota check failed:", err);
+        return totalSize;
     }
-  });
 
-  // Observe attachment list mutations
-  observer.observe(target, { childList: true, subtree: false });
+    async function checkQuota(currentRevision) {
+
+        const totalSize = getTotalAttachmentSize();
+
+        if (totalSize === 0) {
+            return;
+        }
+
+        try {
+
+            const resp = await fetch(
+                '/mail/?_task=mail&_action=plugin.quota_check',
+                {
+                    cache: 'no-store',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json'
+                    }
+                }
+            );
+
+            if (!resp.ok) {
+                throw new Error(
+                    `Quota API returned HTTP ${resp.status}`
+                );
+            }
+
+            const data = await resp.json();
+
+            // Ignore outdated responses.
+            if (currentRevision !== revision) {
+                return;
+            }
+
+            if (data.success !== true) {
+                throw new Error(
+                    data.error || "Quota check unsuccessful"
+                );
+            }
+
+            if (
+                data.unit !== 'bytes' ||
+                typeof data.remaining !== 'number' ||
+                !Number.isFinite(data.remaining) ||
+                data.remaining < 0
+            ) {
+                throw new Error("Invalid quota response");
+            }
+
+            const remaining = data.remaining;
+
+            console.log("Mailbox quota check:", {
+                quota: data.quota,
+                used: data.used,
+                remaining: remaining,
+                attachmentSize: totalSize,
+                exceeded: totalSize > remaining
+            });
+
+            if (totalSize > remaining) {
+
+                alert(
+                    "Your attachments exceed your remaining " +
+                    "mailbox quota. Please remove an attachment " +
+                    "or free up mailbox storage."
+                );
+
+                // Do not automatically remove attachments.
+            }
+
+        } catch (err) {
+
+            console.error(
+                "Quota check failed:",
+                err
+            );
+
+            // Never interpret an API failure as zero storage.
+            // Never delete an attachment because a check failed.
+        }
+    }
+
+    const observer = new MutationObserver(function () {
+
+        revision++;
+
+        clearTimeout(timer);
+
+        const currentRevision = revision;
+
+        timer = setTimeout(function () {
+            checkQuota(currentRevision);
+        }, 300);
+    });
+
+    observer.observe(target, {
+        childList: true,
+        subtree: false
+    });
 });
 
 EOF
 
-# echo "Giving /home/user-data/mail/mailboxes directory permissions to user www-data"
+echo "Validating PHP syntax..."
 
-# sudo setfacl -R -m u:www-data:rx /home/user-data/mail/mailboxes
-# sudo find /home/user-data/mail/mailboxes -name maildirsize -exec setfacl -m u:www-data:r {} \;
+php -l "$PLUGIN_DIR/sendquota.php" || exit 1
+
+echo "Storage quota plugin installation complete."
