@@ -227,14 +227,6 @@ window.rcmail && rcmail.addEventListener('init', function () {
 
             const remaining = data.remaining;
 
-            console.log("Mailbox quota check:", {
-                quota: data.quota,
-                used: data.used,
-                remaining: remaining,
-                attachmentSize: totalSize,
-                exceeded: totalSize > remaining
-            });
-
             if (totalSize > remaining) {
 
                 alert(
