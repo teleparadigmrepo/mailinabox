@@ -12,14 +12,29 @@ Group=root
 EnvironmentFile=/etc/environment
 EnvironmentFile=/etc/mailinabox.conf
 
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+
 WorkingDirectory=/opt/mail-monitor
 
 ExecStart=/opt/mail-monitor/venv/bin/python /opt/mail-monitor/report.py
 
 TimeoutStartSec=300
 
+# Security hardening
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateDevices=true
 ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
 
 UMask=0077

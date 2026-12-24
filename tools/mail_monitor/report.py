@@ -40,6 +40,10 @@ TOP_N = int(
    os.environ.get("TOP_N", "5")
 )
 
+COLLEGE_NAME = os.environ.get(
+    "COLLEGE_NAME",
+    "Mail"
+).strip()
 
 
 
@@ -676,7 +680,7 @@ def create_report(days=None):
 
 
    embed = {
-       "title": "📬 KMCE Mail Server Report",
+       "title": f"📬 {COLLEGE_NAME} Mail Server Report",
 
 
        "description": (
@@ -756,7 +760,7 @@ def create_report(days=None):
 
 
    return {
-       "username": "Mail Server",
+       "username": f"{COLLEGE_NAME} Mail Server",
        "embeds": [embed],
    }
 
