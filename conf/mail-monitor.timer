@@ -1,11 +1,10 @@
 [Unit]
-Description=Check MIAB Email Activity Every Minute
+Description=Check MIAB Daily Email Sending Thresholds at 8 AM
 
 [Timer]
-OnCalendar=*-*-* *:*:00
+OnCalendar=*-*-* 08:00:00 Asia/Kolkata
 AccuracySec=1s
 Persistent=true
-
 Unit=mail-monitor.service
 
 [Install]

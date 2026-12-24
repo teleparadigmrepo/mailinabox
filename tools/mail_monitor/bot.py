@@ -10,6 +10,15 @@ from discord import app_commands
 import report
 import monitor
 
+import re
+
+COLLEGE_NAME = report.COLLEGE_NAME
+
+COLLEGE_PREFIX = re.sub(
+    r"[^a-z0-9-]",
+    "-",
+    COLLEGE_NAME.strip().lower()
+).strip("-")
 
 TOKEN = os.environ["DISCORD_BOT_TOKEN"]
 
@@ -160,8 +169,8 @@ async def send_report(
 
 
 @client.tree.command(
-    name="now",
-    description="Generate the current mail server report",
+    name=f"{COLLEGE_PREFIX}-now",
+    description=f"Generate {COLLEGE_NAME} mail server report",
     guild=GUILD,
 )
 async def now(
@@ -174,8 +183,8 @@ async def now(
 
 
 @client.tree.command(
-    name="last2",
-    description="Generate a report for the last 2 days",
+    name=f"{COLLEGE_PREFIX}-last2",
+    description=f"Generate {COLLEGE_NAME} last 2 days report",
     guild=GUILD,
 )
 async def last2(
@@ -188,8 +197,8 @@ async def last2(
 
 
 @client.tree.command(
-    name="report",
-    description="Generate a report for a custom number of days",
+    name=f"{COLLEGE_PREFIX}-report",
+    description=f"Generate {COLLEGE_NAME} custom report",
     guild=GUILD,
 )
 @app_commands.describe(
@@ -205,24 +214,9 @@ async def custom_report(
     )
 
 
-@client.event
-async def on_ready():
-    logger.info(
-        "Discord bot connected as %s (%s)",
-        client.user,
-        client.user.id,
-    )
-
-
-client.run(
-    TOKEN,
-    log_handler=None,
-)
-
-
 @client.tree.command(
-    name="alerts",
-    description="Show accounts exceeding daily email threshold",
+    name=f"{COLLEGE_PREFIX}-alerts",
+    description=f"Show {COLLEGE_NAME} email alert details",
     guild=GUILD,
 )
 async def alerts(interaction: discord.Interaction):
@@ -289,8 +283,8 @@ async def alerts(interaction: discord.Interaction):
 
 
 @client.tree.command(
-    name="queue",
-    description="Show current Postfix mail queue statistics",
+    name=f"{COLLEGE_PREFIX}-queue",
+    description=f"Show {COLLEGE_NAME} mail queue statistics",
     guild=GUILD,
 )
 async def queue_status(
@@ -489,3 +483,18 @@ async def queue_status(
             "Check the server logs.",
             ephemeral=True,
         )
+
+
+@client.event
+async def on_ready():
+    logger.info(
+        "Discord bot connected as %s (%s)",
+        client.user,
+        client.user.id,
+    )
+
+
+client.run(
+    TOKEN,
+    log_handler=None,
+)

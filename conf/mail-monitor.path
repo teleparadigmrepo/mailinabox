@@ -1,0 +1,9 @@
+[Unit]
+Description=Monitor MIAB Daily Mail Sending Activity
+
+[Path]
+PathModified=/var/log/sender_daily_limit_policy.log
+Unit=mail-monitor.service
+
+[Install]
+WantedBy=multi-user.target

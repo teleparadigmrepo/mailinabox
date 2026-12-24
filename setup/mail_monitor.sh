@@ -35,6 +35,7 @@ done
 UNITS=(
     mail-monitor.service
     mail-monitor.timer
+    mail-monitor.path
     mail-report.service
     mail-report.timer
     mail-report-bot.service
@@ -186,6 +187,8 @@ systemctl enable mail-report.timer
 
 systemctl enable mail-report-bot.service
 
+systemctl enable mail-monitor.path
+
 echo "Starting daily monitoring timer..."
 
 systemctl restart mail-monitor.timer
@@ -198,6 +201,8 @@ echo "Starting Discord bot..."
 
 systemctl restart mail-report-bot.service
 
+systemctl restart mail-monitor.path
+
 # ==========================================
 # 10. Verify installation
 # ==========================================
@@ -209,6 +214,8 @@ systemctl is-active --quiet mail-monitor.timer
 systemctl is-active --quiet mail-report.timer
 
 systemctl is-active --quiet mail-report-bot.service
+
+systemctl is-active --quiet mail-monitor.path
 
 echo "=========================================="
 echo "Mail Server Monitoring installation completed."
