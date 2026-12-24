@@ -1,0 +1,32 @@
+[Unit]
+Description=Mail-in-a-Box Discord Report Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+
+User=root
+Group=root
+
+EnvironmentFile=/etc/environment
+EnvironmentFile=/etc/mailinabox.conf
+
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+WorkingDirectory=/opt/mail-monitor
+
+ExecStart=/opt/mail-monitor/venv/bin/python /opt/mail-monitor/bot.py
+
+Restart=always
+RestartSec=10
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -121,6 +121,11 @@ source setup/zpush.sh
 source setup/management.sh
 source setup/munin.sh
 
+# Custom mail server monitoring.
+if ! bash setup/mail_monitor.sh; then
+    echo "WARNING: Mail monitoring installation failed." >&2
+fi
+
 # Wait for the management daemon to start...
 until nc -z -w 4 127.0.0.1 10222
 do

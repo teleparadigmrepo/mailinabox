@@ -1,0 +1,12 @@
+[Unit]
+Description=Check MIAB Email Activity Every Minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Persistent=true
+
+Unit=mail-monitor.service
+
+[Install]
+WantedBy=timers.target
