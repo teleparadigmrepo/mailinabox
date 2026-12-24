@@ -370,54 +370,61 @@ MONTHS = {
 
 
 def parse_log_date(line):
-   """
-   Handles normal rsyslog timestamps:
 
+    now = datetime.datetime.now()
 
-       Aug 24 10:22:15
-   """
+    # ISO-format timestamp.
+    try:
+        timestamp = datetime.datetime.fromisoformat(
+            line.split(maxsplit=1)[0].replace("Z", "+00:00")
+        )
 
+        if timestamp.tzinfo is not None:
+            timestamp = timestamp.astimezone().replace(
+                tzinfo=None
+            )
 
-   match = re.match(
-       r"^([A-Z][a-z]{2})\s+"
-       r"(\d{1,2})\s+"
-       r"(\d{2}):(\d{2}):(\d{2})",
-       line,
-   )
+        return timestamp
 
+    except (ValueError, IndexError):
+        pass
 
-   if not match:
-       return None
+    # Traditional rsyslog timestamp.
+    match = re.match(
+        r"^([A-Z][a-z]{2})\s+"
+        r"(\d{1,2})\s+"
+        r"(\d{2}):(\d{2}):(\d{2})",
+        line,
+    )
 
+    if not match:
+        return None
 
-   month_name = match.group(1)
+    month_name = match.group(1)
 
+    if month_name not in MONTHS:
+        return None
 
-   if month_name not in MONTHS:
-       return None
+    for year in (now.year, now.year - 1):
 
+        try:
 
-   now = datetime.datetime.now()
+            timestamp = datetime.datetime(
+                year,
+                MONTHS[month_name],
+                int(match.group(2)),
+                int(match.group(3)),
+                int(match.group(4)),
+                int(match.group(5)),
+            )
 
+        except ValueError:
+            continue
 
-   result = datetime.datetime(
-       now.year,
-       MONTHS[month_name],
-       int(match.group(2)),
-       int(match.group(3)),
-       int(match.group(4)),
-       int(match.group(5)),
-   )
+        if timestamp <= now + datetime.timedelta(days=1):
+            return timestamp
 
-
-   # Handle logs spanning New Year.
-   if result > now + datetime.timedelta(days=1):
-       result = result.replace(
-           year=result.year - 1
-       )
-
-
-   return result
+    return None
 
 
 
@@ -457,139 +464,536 @@ def open_log(path):
 
 
 
+
 def get_mail_stats(days):
-   cutoff = (
-       datetime.datetime.now()
-       - datetime.timedelta(days=days)
-   )
+
+    days = int(days)
+
+    if not 1 <= days <= 30:
+        raise ValueError("days must be between 1 and 30")
+
+    now = datetime.datetime.now()
+
+    cutoff = now - datetime.timedelta(days=days)
+
+    registered_users = {
+        email.lower()
+        for email in get_users()
+    }
+
+    # ------------------------------------------
+    # Statistics
+    # ------------------------------------------
+
+    active_users = set()
+
+    authenticated_messages = {}
+
+    queued_messages = {}
+
+    received_queue_ids = set()
+
+    sent_queue_ids = set()
+
+    internal_queue_ids = set()
+
+    external_queue_ids = set()
+
+    failed_queue_ids = set()
+
+    recipient_status = {}
+
+    rejected_events = set()
+
+    parsed_lines = 0
+
+    unparsed_lines = 0
+
+    # ------------------------------------------
+    # Compile regular expressions once
+    # ------------------------------------------
+
+    login_pattern = re.compile(
+        r"(?:imap|pop3)-login:"
+        r".*Login:"
+        r".*user=<([^>]+)>",
+        re.I,
+    )
+
+    postfix_pattern = re.compile(
+        r"postfix(?:/[\w.-]+)*/"
+        r"(?P<service>[\w.-]+)"
+        r"\[\d+\]:\s+"
+        r"(?P<queue_id>[A-Za-z0-9]+):\s*"
+        r"(?P<details>.*)",
+        re.I,
+    )
+
+    sasl_pattern = re.compile(
+        r"\bsasl_username=([^,\s]+)",
+        re.I,
+    )
+
+    recipient_pattern = re.compile(
+        r"\bto=<([^>]*)>",
+        re.I,
+    )
+
+    status_pattern = re.compile(
+        r"\bstatus=(sent|bounced|deferred|expired)\b",
+        re.I,
+    )
+
+    # ------------------------------------------
+    # Read current and rotated mail logs
+    # ------------------------------------------
+
+    log_files = iter_log_files()
+
+    if not log_files:
+        raise RuntimeError(
+            "No mail log files found in /var/log"
+        )
+
+    delivery_events = []
+
+    readable_files = 0
+
+    for path in log_files:
+
+        try:
+            f = open_log(path)
+
+        except OSError:
+            continue
+
+        readable_files += 1
+
+        with f:
+
+            for line in f:
+
+                timestamp = parse_log_date(line)
+
+                if timestamp is None:
+
+                    unparsed_lines += 1
+                    continue
+
+                parsed_lines += 1
+
+                in_period = cutoff <= timestamp <= now
+
+                # ----------------------------------
+                # Successful IMAP / POP login
+                # ----------------------------------
+
+                if in_period:
+
+                    login = login_pattern.search(line)
+
+                    if login:
+
+                        username = (
+                            login.group(1)
+                            .strip()
+                            .lower()
+                        )
+
+                        if username in registered_users:
+                            active_users.add(username)
+
+                # ----------------------------------
+                # Parse Postfix event
+                # ----------------------------------
+
+                match = postfix_pattern.search(line)
+
+                if not match:
+                    continue
+
+                service = match.group("service").lower()
+
+                queue_id = match.group("queue_id")
+
+                details = match.group("details")
+
+                # ----------------------------------
+                # SMTP rejection events
+                # ----------------------------------
+
+                if service == "smtpd":
+
+                    lower_details = details.lower()
+
+                    if in_period and (
+                        lower_details.startswith("reject:")
+                        or lower_details.startswith("milter-reject:")
+                    ):
+
+                        rejected_events.add(line.rstrip())
+
+                if queue_id.upper() == "NOQUEUE":
+                    continue
+
+                # ----------------------------------
+                # Identify authenticated sender
+                # ----------------------------------
+
+                if service == "smtpd":
+
+                    sasl = sasl_pattern.search(details)
+
+                    if sasl:
+
+                        username = (
+                            sasl.group(1)
+                            .strip()
+                            .lower()
+                        )
+
+                        previous = authenticated_messages.get(
+                            queue_id
+                        )
+
+                        if (
+                            previous is None
+                            or timestamp > previous[0]
+                        ):
+
+                            authenticated_messages[queue_id] = (
+                                timestamp,
+                                username,
+                            )
+
+                # ----------------------------------
+                # Message accepted by queue manager
+                # ----------------------------------
+
+                if service == "qmgr":
+
+                    if details.startswith("from=<"):
+
+                        previous = queued_messages.get(queue_id)
+
+                        if (
+                            previous is None
+                            or timestamp < previous
+                        ):
+
+                            queued_messages[queue_id] = timestamp
+
+                # ----------------------------------
+                # Delivery events
+                # ----------------------------------
+
+                if service not in (
+                    "smtp",
+                    "lmtp",
+                    "local",
+                    "virtual",
+                    "error",
+                ):
+                    continue
+
+                if not in_period:
+                    continue
+
+                status_match = status_pattern.search(
+                    details
+                )
+
+                recipient_match = recipient_pattern.search(
+                    details
+                )
+
+                if not status_match or not recipient_match:
+                    continue
+
+                status = status_match.group(1).lower()
+
+                recipient = (
+                    recipient_match.group(1)
+                    .strip()
+                    .lower()
+                )
+
+                delivery_events.append(
+                    (
+                        timestamp,
+                        queue_id,
+                        service,
+                        recipient,
+                        status,
+                    )
+                )
+
+    if readable_files == 0:
+
+        raise RuntimeError(
+            "Unable to read any mail log files"
+        )
+
+    if parsed_lines == 0:
+
+        raise RuntimeError(
+            "No valid mail log timestamps found"
+        )
+
+    # ------------------------------------------
+    # Count accepted authenticated submissions
+    # ------------------------------------------
+
+    for queue_id, auth_data in authenticated_messages.items():
+
+        auth_time, username = auth_data
+
+        queued_at = queued_messages.get(queue_id)
+
+        if queued_at is None:
+            continue
+
+        if queued_at < auth_time:
+            continue
+
+        if not cutoff <= queued_at <= now:
+            continue
+
+        if username not in registered_users:
+            continue
+
+        sent_queue_ids.add(queue_id)
+
+        active_users.add(username)
+
+    # ------------------------------------------
+    # Process delivery results in time order
+    # ------------------------------------------
+
+    delivery_events.sort(
+        key=lambda event: event[0]
+    )
+
+    for (
+        timestamp,
+        queue_id,
+        service,
+        recipient,
+        status,
+    ) in delivery_events:
+
+        # Store latest delivery status per recipient.
+
+        recipient_status[
+            (queue_id, recipient)
+        ] = status
+
+        if status in ("bounced", "expired"):
+
+            failed_queue_ids.add(queue_id)
+
+        if status != "sent":
+            continue
+
+        auth_data = authenticated_messages.get(queue_id)
+
+        authenticated = (
+            auth_data is not None
+            and auth_data[1] in registered_users
+            and auth_data[0] <= timestamp
+        )
+
+        # Successfully delivered to local mailbox.
+
+        if service in ("lmtp", "local", "virtual"):
+
+            if recipient in registered_users:
+
+                received_queue_ids.add(queue_id)
+
+                if authenticated:
+
+                    internal_queue_ids.add(queue_id)
+
+        # Successfully handed to SMTP transport.
+
+        elif service == "smtp":
+
+            if authenticated:
+
+                external_queue_ids.add(queue_id)
+
+    # ------------------------------------------
+    # Count unresolved deferred messages
+    # ------------------------------------------
+
+    deferred_queue_ids = {
+
+        queue_id
+
+        for (
+            queue_id,
+            recipient,
+        ), status in recipient_status.items()
+
+        if status == "deferred"
+
+    }
+
+    queue = get_mail_queue_stats()
+
+    # ------------------------------------------
+    # Return statistics
+    # ------------------------------------------
+
+    return {
+
+        "active_users": len(active_users),
+
+        "received": len(received_queue_ids),
+
+        "sent": len(sent_queue_ids),
+
+        "internal": len(internal_queue_ids),
+
+        "external_sent": len(external_queue_ids),
+
+        "failed": len(failed_queue_ids),
+
+        "deferred": len(deferred_queue_ids),
+
+        "rejected": len(rejected_events),
+
+        "queue": (
+            queue["total"]
+            if queue["available"]
+            else None
+        ),
+
+        "parsed_lines": parsed_lines,
+
+        "unparsed_lines": unparsed_lines,
+
+    }
 
 
-   active_users = set()
 
+def get_mail_queue_stats():
 
-   received_queue_ids = set()
-   sent_queue_ids = set()
-   failed_queue_ids = set()
+    stats = {
+        "total": 0,
+        "active": 0,
+        "deferred": 0,
+        "incoming": 0,
+        "hold": 0,
+        "maildrop": 0,
+        "other": 0,
+        "pending_recipients": 0,
+        "total_size": 0,
+        "oldest_age_minutes": 0,
+        "available": False,
+    }
 
+    try:
 
-   rejected = 0
+        result = subprocess.run(
+            ["/usr/sbin/postqueue", "-j"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
 
+        now = datetime.datetime.now(
+            datetime.timezone.utc
+        ).timestamp()
 
-   for path in iter_log_files():
+        oldest_arrival = None
 
+        seen_queue_ids = set()
 
-       try:
-           f = open_log(path)
-       except OSError:
-           continue
+        for line in result.stdout.splitlines():
 
+            if not line.strip():
+                continue
 
-       with f:
-           for line in f:
+            message = json.loads(line)
 
+            queue_id = message.get("queue_id")
 
-               timestamp = parse_log_date(
-                   line
-               )
+            # Prevent duplicate queue entries.
+            if queue_id in seen_queue_ids:
+                continue
 
+            if queue_id:
+                seen_queue_ids.add(queue_id)
 
-               if not timestamp:
-                   continue
+            queue_name = message.get(
+                "queue_name", "other"
+            )
 
+            stats["total"] += 1
 
-               if timestamp < cutoff:
-                   continue
+            # Count messages by queue type.
+            if queue_name in (
+                "active",
+                "deferred",
+                "incoming",
+                "hold",
+                "maildrop",
+            ):
+                stats[queue_name] += 1
 
+            else:
+                stats["other"] += 1
 
-               # IMAP/POP login
-               login = re.search(
-                   r"(?:imap|pop3)-login:"
-                   r".*Login:"
-                   r".*user=<([^>]+)>",
-                   line,
-                   re.I,
-               )
+            # Count pending recipients.
+            stats["pending_recipients"] += len(
+                message.get("recipients", [])
+            )
 
+            # Calculate total queued message size.
+            stats["total_size"] += int(
+                message.get("message_size", 0)
+            )
 
-               if login:
-                   active_users.add(
-                       login.group(1).lower()
-                   )
+            # Find oldest queued message.
+            arrival_time = message.get(
+                "arrival_time"
+            )
 
+            if arrival_time is not None:
 
-               # Delivered to local mailbox
-               match = re.search(
-                   r"postfix/lmtp\[\d+\]: "
-                   r"([A-Za-z0-9]+):"
-                   r".*\bstatus=sent\b",
-                   line,
-                   re.I,
-               )
+                arrival_time = float(arrival_time)
 
+                if (
+                    oldest_arrival is None
+                    or arrival_time < oldest_arrival
+                ):
+                    oldest_arrival = arrival_time
 
-               if match:
-                   received_queue_ids.add(
-                       match.group(1)
-                   )
+        if oldest_arrival is not None:
 
+            stats["oldest_age_minutes"] = max(
+                0,
+                int((now - oldest_arrival) / 60),
+            )
 
-               # Delivered externally
-               match = re.search(
-                   r"postfix/smtp\[\d+\]: "
-                   r"([A-Za-z0-9]+):"
-                   r".*\bstatus=sent\b",
-                   line,
-                   re.I,
-               )
+        stats["available"] = True
 
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        ValueError,
+        TypeError,
+    ) as exc:
 
-               if match:
-                   sent_queue_ids.add(
-                       match.group(1)
-                   )
+        print(
+            "Unable to retrieve mail queue statistics: "
+            f"{type(exc).__name__}"
+        )
 
-
-               # Bounce/defer
-               match = re.search(
-                   r"postfix/(?:smtp|lmtp)"
-                   r"\[\d+\]: "
-                   r"([A-Za-z0-9]+):"
-                   r".*\bstatus="
-                   r"(?:bounced|deferred)\b",
-                   line,
-                   re.I,
-               )
-
-
-               if match:
-                   failed_queue_ids.add(
-                       match.group(1)
-                   )
-
-
-               # SMTP rejection before queue
-               if re.search(
-                   r"postfix/smtpd\[\d+\]:"
-                   r".*NOQUEUE: reject:",
-                   line,
-                   re.I,
-               ):
-                   rejected += 1
-
-
-   return {
-       "active_users": len(active_users),
-       "received": len(
-           received_queue_ids
-       ),
-       "sent": len(
-           sent_queue_ids
-       ),
-       "failed": len(
-           failed_queue_ids
-       ),
-       "rejected": rejected,
-   }
+    return stats
 
 
 
@@ -702,15 +1106,19 @@ def create_report(days=None):
 
 
            {
-               "name": "✉️ Mail Activity",
-               "value": (
-                   f"Received: **{fmt_int(mail['received'])}**\n"
-                   f"Sent: **{fmt_int(mail['sent'])}**\n"
-                   f"Rejected: **{fmt_int(mail['rejected'])}**\n"
-                   f"Failed: **{fmt_int(mail['failed'])}**"
-               ),
-               "inline": True,
-           },
+                "name": "✉️ Mail Activity",
+                "value": (
+                    f"Received: **{fmt_int(mail['received'])}**\n"
+                    f"Sent: **{fmt_int(mail['sent'])}**\n"
+                    f"Internal: **{fmt_int(mail['internal'])}**\n"
+                    f"External sent: **{fmt_int(mail['external_sent'])}**\n"
+                    f"Rejected: **{fmt_int(mail['rejected'])}**\n"
+                    f"Failed: **{fmt_int(mail['failed'])}**\n"
+                    f"Deferred: **{fmt_int(mail['deferred'])}**\n"
+                    f"Queue: **{fmt_int(mail['queue']) if mail['queue'] is not None else 'Unavailable'}**"
+                ),
+                "inline": True,
+            },
 
 
            {
