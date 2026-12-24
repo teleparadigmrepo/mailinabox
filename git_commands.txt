@@ -1,0 +1,31 @@
+Only once
+
+git remote add upstream https://github.com/mail-in-a-box/mailinabox.git
+
+git remote -v
+
+origin    https://github.com/YOUR_USERNAME/mailinabox.git (fetch)
+origin    https://github.com/YOUR_USERNAME/mailinabox.git (push)
+upstream  https://github.com/mail-in-a-box/mailinabox.git (fetch)
+upstream  https://github.com/mail-in-a-box/mailinabox.git (push)
+
+git fetch upstream --tags
+This downloads the latest changes without modifying your working code.
+
+Check available releases
+git tag --sort=-version:refname | head -10
+
+
+Fetch the latest changes from origin main branch if others made any changes.
+git checkout main
+git pull --ff-only origin main
+
+Take a backup of existing code if needed
+git branch backup/before-v78
+git push origin backup/before-v78
+
+create a new branch with the current version
+git checkout -b upgrade_v78
+
+Merge the official release... instead of merging code from upstream/main (which is not stable)
+git merge --no-ff v78
